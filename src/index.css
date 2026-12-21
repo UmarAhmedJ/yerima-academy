@@ -1,0 +1,166 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500;1,9..144,600&family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #08172c;
+  --color-navy-900: #0e2240;
+  --color-navy-800: #142c50;
+  --color-navy-700: #1c3a66;
+  --color-brand-700: #255e5d;
+  --color-brand-600: #2f6f6e;
+  --color-brand-100: #e3efec;
+  --color-brand-50: #f0f6f3;
+  --color-cream: #fdfcf6;
+  --color-sand: #f6f5ef;
+  --color-gold-300: #ecd9a0;
+  --color-gold-400: #e3c878;
+  --color-gold-500: #d9b45b;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-system, system-ui, sans-serif;
+  --font-hand: "Caveat", cursive;
+}
+
+html { scroll-behavior: smooth; }
+body { background: #fdfcf6; color: #12233f; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+::selection { background: #2f6f6e; color: #fff; }
+
+.eyebrow { display:flex; align-items:center; gap:.65rem; font-size:.68rem; letter-spacing:.22em; font-weight:700; text-transform:uppercase; }
+.eyebrow::before { content:""; width:1.75rem; height:1px; background: currentColor; opacity:.7; }
+
+.hero-italic { font-style: italic; font-weight: 500; }
+
+input, select, textarea { outline: none; }
+input:focus, select:focus, textarea:focus { border-color:#2f6f6e !important; box-shadow:0 0 0 3px rgba(47,111,110,.18); }
+
+.scrollbar-thin::-webkit-scrollbar { height:8px; width:8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background:#cbd5d1; border-radius:99px; }
+
+@keyframes fadeUp { from { opacity:0; transform: translateY(14px);} to { opacity:1; transform:none;} }
+.animate-fadeUp { animation: fadeUp .55s ease both; }
+@keyframes popIn { from { opacity:0; transform: scale(.97) translateY(8px);} to { opacity:1; transform:none;} }
+.animate-pop { animation: popIn .25s ease both; }
+
+.dot-pattern{background-image:radial-gradient(rgba(14,34,64,.09) 1px, transparent 1px); background-size:16px 16px;}
+
+[contenteditable][data-placeholder]:empty::before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
+[contenteditable]:focus { background: #f0f6f3; border-radius: 3px; }
+
+.yara-report { width:100%; max-width:210mm; margin:0 auto; background:#fff; color:#193a52; font-family:Arial, Helvetica, sans-serif; font-size:10px; }
+.yara-report__top-border { height:9px; background:#193a52; }
+.yara-report__page { padding:12px 28px 18px; }
+.yara-report__school-header { display:grid; grid-template-columns:68px minmax(0,1fr) 70px; align-items:center; gap:12px; min-height:96px; border-bottom:1px solid #dce5e8; }
+.yara-report__logo { width:68px; height:76px; object-fit:contain; }
+.yara-report__school-name { min-width:0; text-align:center; }
+.yara-report__school-name .yara-report__arabic-school { margin:0 0 4px; color:#00858a; font-family:Arial, sans-serif; font-size:20px; }
+.yara-report__school-name h1 { margin:0; color:#193a52; font-size:16px; font-weight:700; line-height:1.25; white-space:nowrap; }
+.yara-report__school-name p { margin:4px 0 0; color:#536c7d; font-size:10px; }
+.yara-report__school-name .yara-report__motto { margin-top:5px; font-size:9px; }
+.yara-report__photo-frame { display:flex; width:70px; height:88px; align-items:center; justify-content:center; border:1px solid #b8cbd2; border-radius:4px; background:#f3f7f8; color:#476174; text-align:center; line-height:1.4; }
+.yara-report__photo { width:100%; height:100%; border-radius:3px; object-fit:cover; }
+.yara-report__title { padding:5px 0 7px; text-align:center; }
+.yara-report__title p { margin:0; color:#00858a; font-size:9px; font-weight:700; }
+.yara-report__title h2 { margin:2px 0 0; color:#193a52; font-size:24px; font-weight:700; line-height:1.1; }
+.yara-report__title strong { display:block; margin-top:1px; color:#007e83; font-size:11px; }
+.yara-report__meta { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:1px; overflow:hidden; background:#d4e0e4; }
+.yara-report__meta-item { display:flex; min-width:0; min-height:34px; flex-direction:column; justify-content:center; padding:4px 7px; background:#eff4f5; }
+.yara-report__meta-item span { color:#435f70; font-size:8px; font-weight:700; text-transform:uppercase; }
+.yara-report__meta-item strong { overflow:hidden; color:#193a52; font-size:12px; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
+.yara-report__meta-student { grid-column:span 4; }
+.yara-report__meta-gender,.yara-report__meta-class { grid-column:span 2; }
+.yara-report__meta-quarter { grid-column:span 2; }
+.yara-report__meta-fees { grid-column:span 2; }
+.yara-report__meta-date { grid-column:span 3; }
+.yara-report__performance { margin-top:15px; }
+.yara-report__section-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; }
+.yara-report__section-heading h3 { margin:0; font-size:15px; font-weight:700; }
+.yara-report__section-heading span { color:#536c7d; font-size:9px; }
+.yara-report__table { width:100%; table-layout:fixed; border-collapse:collapse; color:#1d3448; font-size:10px; }
+.yara-report__table th { padding:6px 3px; background:#193a52; color:#fff; font-size:8px; font-weight:700; text-align:center; white-space:nowrap; }
+.yara-report__table th:nth-child(2) { text-align:left; }
+.yara-report__table td { height:23px; padding:4px 5px; border-bottom:1px solid #d8e2e5; text-align:center; }
+.yara-report__table tbody tr:nth-child(even) { background:#eff4f5; }
+.yara-report__table .yara-report__number { font-size:9px; }
+.yara-report__table .yara-report__subject { font-weight:700; text-align:left; }
+.yara-report__table .yara-report__total { color:#00858a; font-weight:700; }
+.yara-report__table .yara-report__remark { font-size:9px; }
+.yara-report__table .yara-report__arabic { overflow-wrap:anywhere; font-family:Arial, sans-serif; font-size:11px; }
+.yara-report__col-number { width:6%; }
+.yara-report__col-subject { width:25%; }
+.yara-report__col-score { width:7%; }
+.yara-report__col-total { width:7%; }
+.yara-report__col-remark { width:13%; }
+.yara-report__col-arabic { width:28%; }
+.yara-report__summary { display:grid; grid-template-columns:1fr 1fr; min-height:37px; margin-top:6px; border-left:6px solid #00858a; border-radius:0 4px 4px 0; background:#e2f2ef; }
+.yara-report__summary div { display:flex; align-items:center; gap:18px; padding:5px 9px; }
+.yara-report__summary span { color:#435f70; font-size:9px; font-weight:700; text-transform:uppercase; }
+.yara-report__summary strong { font-size:16px; }
+.yara-report__comments { display:grid; grid-template-columns:1.4fr 1fr; gap:28px; margin-top:14px; }
+.yara-report__comments h3 { margin:0; color:#435f70; font-size:8px; font-weight:700; text-transform:uppercase; }
+.yara-report__comments p { min-height:29px; margin:4px 0 0; border-bottom:1px solid #dce5e8; color:#193a52; font-size:10px; }
+.yara-report__grading { display:grid; grid-template-columns:80px repeat(6,minmax(0,1fr)); align-items:center; gap:8px; margin-top:15px; padding:8px 0; border-top:1px solid #e4ebed; border-bottom:1px solid #e4ebed; }
+.yara-report__grading>strong { font-size:9px; }
+.yara-report__grading div { display:flex; flex-direction:column; gap:3px; color:#193a52; font-size:8px; }
+.yara-report__grading b { font-size:8px; }
+.yara-report__signatures { display:flex; justify-content:space-between; margin-top:28px; }
+.yara-report__signatures div { position:relative; width:23%; height:42px; border-bottom:1px solid #d5e0e4; text-align:center; }
+.yara-report__signatures img { position:absolute; bottom:4px; left:50%; max-width:90%; max-height:28px; transform:translateX(-50%); object-fit:contain; }
+.yara-report__signatures span { position:absolute; right:0; bottom:-16px; left:0; color:#435f70; font-size:9px; font-weight:700; }
+
+@media (max-width:640px) {
+  .yara-report__page { padding:8px 10px 18px; }
+  .yara-report__school-header { grid-template-columns:48px minmax(0,1fr) 52px; gap:6px; min-height:76px; }
+  .yara-report__logo { width:48px; height:56px; }
+  .yara-report__photo-frame { width:52px; height:66px; font-size:8px; }
+  .yara-report__school-name h1 { font-size:16px; white-space:normal; }
+  .yara-report__school-name p { font-size:7px; }
+  .yara-report__school-name .yara-report__arabic-school { font-size:20px; }
+  .yara-report__meta-item { padding:3px; }
+  .yara-report__meta-item span { font-size:6px; }
+  .yara-report__meta-item strong { font-size:8px; }
+  .yara-report__table { font-size:7px; }
+  .yara-report__table th { font-size:6px; }
+  .yara-report__table td { padding:3px 1px; }
+  .yara-report__table .yara-report__arabic { font-size:7px; }
+}
+
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+
+  html, body {
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  body * { visibility:hidden !important; }
+  #print-report, #print-report * { visibility:visible !important; }
+  #print-report {
+    position:absolute !important;
+    inset:0 auto auto 0 !important;
+    width:100% !important;
+    min-width:0 !important;
+    max-width:none !important;
+    max-height:none !important;
+    overflow:visible !important;
+    margin:0 !important;
+    box-sizing:border-box !important;
+    box-shadow:none !important;
+    border:0 !important;
+    transform:none !important;
+    zoom:1 !important;
+    color-adjust:exact;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+  #print-report * { box-sizing:border-box; }
+  #print-report img { max-width:100% !important; height:auto; }
+  #print-report .yara-report__photo { height:88px !important; object-fit:cover !important; }
+  #print-report table { width:100% !important; min-width:0 !important; }
+  #print-report th, #print-report td { overflow-wrap:anywhere; }
+  #print-report .overflow-x-auto,
+  #print-report .overflow-hidden,
+  #print-report .overflow-auto { overflow:visible !important; }
+  .no-print { display:none !important; }
+}
