@@ -162,5 +162,21 @@ input:focus, select:focus, textarea:focus { border-color:#2f6f6e !important; box
   #print-report .overflow-x-auto,
   #print-report .overflow-hidden,
   #print-report .overflow-auto { overflow:visible !important; }
+  #print-report.salary-voucher {
+    position:relative !important;
+    inset:auto !important;
+    width:190mm !important;
+    min-height:250mm !important;
+    margin:0 auto !important;
+    padding:0 !important;
+  }
+  #print-report.staff-voucher-list {
+    position:relative !important;
+    inset:auto !important;
+    width:190mm !important;
+    min-height:277mm !important;
+    margin:0 auto !important;
+    padding:8mm 6mm !important;
+  }
   .no-print { display:none !important; }
 }

@@ -471,7 +471,7 @@ function Schedules({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
 }
 
 function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
-  const [q,setQ]=useState(''); const [filter,setFilter]=useState('All'); const [msg,setMsg]=useState(''); const [slip,setSlip]=useState<any>(null);
+  const [q,setQ]=useState(''); const [filter,setFilter]=useState('All'); const [registerClass,setRegisterClass]=useState('All'); const [msg,setMsg]=useState(''); const [slip,setSlip]=useState<any>(null);
   const canRegister=user.role==='admin'||user.role==='admission-officer';
   const [showReg,setShowReg]=useState(false);
   const [reg,setReg]=useState({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''});
@@ -484,6 +484,10 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
     d.enrollments=[{id:uid('e'),...slipEntry},...(d.enrollments||[])]; });
     setMsg(`Registered ${reg.name.trim()} in ${assignedClass} and added them to the Finance Desk.`); setSlip(slipEntry); setReg({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''}); setShowReg(false); };
   const list=(db.enrollments||[]).filter((e:any)=>(filter==='All'||e.status===filter)&&(!q||(e.childName+' '+(e.reference||'')+' '+e.parentName+' '+e.classApplying).toLowerCase().includes(q.toLowerCase())));
+  const registerList=(db.roster||[]).filter((r:any)=>{
+    if(registerClass==='All') return true;
+    return classMatchesStudent(r,registerClass);
+  });
   const setStatus=(id:string,status:string)=>{ let adm=''; let assignedClass=''; let slipEntry:any=null; mutate((d:any)=>{ const e=(d.enrollments||[]).find((x:any)=>x.id===id); if(!e)return; e.status=status; if(status==='Approved'){ let stu=(d.roster||[]).find((r:any)=>r.name.toLowerCase()===e.childName.toLowerCase()&&getBaseClassName(r.className||'')===getBaseClassName(e.classApplying)); if(!stu){ adm=nextAdmNo(d.roster||[]); const classArm=assignClassArm(d.roster||[],getBaseClassName(e.classApplying)); stu={admissionNo:adm,name:e.childName,className:getBaseClassName(e.classApplying),classArm,gender:e.gender,status:'Approved',photo:e.photo||undefined}; d.roster=[...(d.roster||[]),stu]; } else { adm=stu.admissionNo; stu.status='Approved'; if(!stu.classArm) stu.classArm=assignClassArm((d.roster||[]).filter((r:any)=>r.admissionNo!==stu.admissionNo),getBaseClassName(stu.className||e.classApplying)); if(e.photo&&!stu.photo) stu.photo=e.photo; } assignedClass=getClassLabel(stu); e.classAssigned=assignedClass; e.admissionNo=adm;
       if(!(d.payments||[]).some((p:any)=>p.admissionNo===adm)){ d.payments=[...(d.payments||[]),{id:uid('p'),studentName:e.childName,admissionNo:adm,className:assignedClass,term:'First Term',session:'2026/2027',amountPaid:0,totalDue:0,status:'Unpaid',date:new Date().toISOString().slice(0,10),receiptNo:''}]; }
       const account=(d.accounts||[]).find((a:any)=>a.admissionNo===adm); if(account){ account.classes=[assignedClass]; } else { d.accounts=[...(d.accounts||[]),{id:uid('stu'),name:e.childName,username:adm,password:adm,role:'student',classes:[assignedClass],active:true,admissionNo:adm,photo:e.photo||'/assets/default-student-photo.png'}]; }
@@ -509,8 +513,16 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
     </form>}</div>}
     <div className="mt-5 flex flex-wrap items-center gap-2"><label className="relative min-w-[220px] flex-1 sm:max-w-xs"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search applications…" className={inp+' pl-9'}/></label>{['All','Pending','Approved','Rejected'].map(s=>(<button key={s} onClick={()=>setFilter(s)} className={`rounded-full px-4 py-2 text-sm font-bold ${filter===s?'bg-navy-900 text-white':'bg-white ring-1 ring-slate-300'}`}>{s} {s!=='All'&&`(${(db.enrollments||[]).filter((e:any)=>e.status===s).length})`}</button>))}</div>
     <div className="mt-4 space-y-3">{list.map((e:any)=>(<div key={e.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-center gap-3">{e.photo?<img src={e.photo} alt={"Passport photo of "+e.childName} className="aspect-[4/5] w-12 shrink-0 rounded object-cover ring-1 ring-slate-200"/>:<span className="grid aspect-[4/5] w-12 shrink-0 place-items-center rounded bg-slate-100 text-center text-[9px] font-bold text-slate-400">NO PHOTO</span>}<div><p className="font-bold">{e.childName} <span className="font-normal text-slate-400">• {e.gender}</span></p><p className="text-sm capitalize text-slate-500">{e.classAssigned||e.classApplying} • {e.reference||''} • Submitted {new Date(e.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div></div><StatusPill status={e.status}/></div><dl className="mt-3 grid gap-2 text-sm sm:grid-cols-4"><Info2 k="Parent / Guardian" v={e.parentName}/><Info2 k="Phone" v={e.phone}/><Info2 k="Previous school" v={e.previousSchool||'—'}/><Info2 k="Home address" v={e.address||'—'}/></dl><div className="mt-4 flex flex-wrap gap-2">{e.status!=='Approved'&&<button onClick={()=>setStatus(e.id,'Approved')} className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white">Approve & add to register</button>}{e.status==='Approved'&&<button onClick={()=>setSlip(e)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold"><Printer size={15}/> Admission slip</button>}{e.status!=='Pending'&&<button onClick={()=>setStatus(e.id,'Pending')} className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold">Mark Pending</button>}{e.status!=='Rejected'&&<button onClick={()=>setStatus(e.id,'Rejected')} className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">Reject</button>}<button onClick={()=>mutate((d:any)=>{d.enrollments=d.enrollments.filter((x:any)=>x.id!==e.id);})} className="ml-auto text-red-500" aria-label="Delete application"><Trash2 size={17}/></button></div></div>))}{list.length===0&&<p className="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-slate-500">No applications in this view.</p>}</div>
-    <h3 className="mt-9 font-display text-2xl font-semibold">Student Register ({(db.roster||[]).length})</h3>
-    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm scrollbar-thin"><table className="w-full min-w-[620px] text-sm"><thead><tr className="bg-navy-900 text-left text-white">{['Admission No','Name','Class','Gender','Login Username (= Admission No)','Status'].map(h=><th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>{(db.roster||[]).map((r:any)=>(<tr key={r.admissionNo} className="border-b border-slate-100"><td className="px-4 py-2.5">{r.admissionNo}</td><td className="px-4 py-2.5 font-semibold">{r.name}</td><td className="px-4 py-2.5">{getClassLabel(r)}</td><td className="px-4 py-2.5">{r.gender}</td><td className="px-4 py-2.5 font-mono text-[13px]">{r.admissionNo}</td><td className="px-4 py-2.5">{r.status||'Active'}</td></tr>))}</tbody></table></div>
+    <div className="mt-9 flex flex-wrap items-end justify-between gap-3">
+      <h3 className="font-display text-2xl font-semibold">Student Register ({registerList.length}{registerClass==='All'?` of ${(db.roster||[]).length}`:''})</h3>
+      <Field label="Filter by class">
+        <select value={registerClass} onChange={e=>setRegisterClass(e.target.value)} className={inp+' min-w-[210px]'}>
+          <option>All</option>
+          {getClassOptions(db.roster||[]).map((c:string)=><option key={c}>{c}</option>)}
+        </select>
+      </Field>
+    </div>
+    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm scrollbar-thin"><table className="w-full min-w-[620px] text-sm"><thead><tr className="bg-navy-900 text-left text-white">{['Admission No','Name','Class','Gender','Login Username (= Admission No)','Status'].map(h=><th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>{registerList.map((r:any)=>(<tr key={r.admissionNo} className="border-b border-slate-100"><td className="px-4 py-2.5">{r.admissionNo}</td><td className="px-4 py-2.5 font-semibold">{r.name}</td><td className="px-4 py-2.5">{getClassLabel(r)}</td><td className="px-4 py-2.5">{r.gender}</td><td className="px-4 py-2.5 font-mono text-[13px]">{r.admissionNo}</td><td className="px-4 py-2.5">{r.status||'Active'}</td></tr>))}{registerList.length===0&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">No students found in {registerClass}.</td></tr>}</tbody></table></div>
     {slip && <div className="fixed inset-0 z-[75] overflow-auto bg-navy-950/70 p-3 sm:p-6" onClick={()=>setSlip(null)}>
       <div className="mx-auto max-w-2xl">
         <div className="no-print mb-3 flex justify-end gap-2"><button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-md bg-gold-400 px-4 py-2.5 text-sm font-bold text-navy-900"><Printer size={16}/> Print admission slip</button><button onClick={()=>setSlip(null)} className="rounded-md bg-white px-4 py-2.5 text-sm font-bold"><X size={15} className="inline"/> Close</button></div>
@@ -656,7 +668,7 @@ function StaffSalaryPayments({db,user}:{db:any;user:SessionUser}){
     {printing&&createPortal(<div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-navy-950/70 p-4 backdrop-blur-sm" onClick={()=>setPrinting(null)}>
       <div className="w-full max-w-lg animate-pop">
         <div className="no-print mb-3 flex items-center justify-between gap-2"><p className="text-sm text-white/80">Salary payment record</p><div className="flex gap-2"><button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-navy-900"><Printer size={16}/> Print</button><button onClick={()=>setPrinting(null)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-900"><X size={16}/> Close</button></div></div>
-        <div id="print-report" className="overflow-hidden rounded-xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
+        <div id="print-report" className="salary-voucher overflow-hidden rounded-xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
           <div className="bg-navy-900 px-6 py-5 text-center text-white"><img src="/assets/original/logo.png" alt="" className="mx-auto h-16 w-14 rounded-md bg-white object-cover p-0.5"/><h3 className="mt-3 font-display text-2xl font-semibold">Yerima Ahmadu <span className="hero-italic text-gold-300">Royal Academy</span></h3><p className="mt-2 text-[11px] font-bold uppercase tracking-[0.25em] text-gold-300">Staff Salary Payment Record</p></div>
           <div className="space-y-2.5 px-6 py-5 text-sm">
             <div className="flex justify-between"><span className="text-slate-500">Voucher No.</span><b className="font-mono">{printing.voucherNo}</b></div>
@@ -671,6 +683,11 @@ function StaffSalaryPayments({db,user}:{db:any;user:SessionUser}){
               <div className="flex justify-between border-t border-slate-200 pt-2 text-base"><span className="font-bold">Net Paid</span><b>{fmt(printing.net)}</b></div>
             </div>
             <p className="pt-2 text-xs text-slate-400">Prepared by {printing.preparedBy||'School Finance'}</p>
+            <div className="grid grid-cols-3 gap-5 pt-8 text-center text-xs">
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Staff Signature</p></div>
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Finance Officer</p></div>
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Administrator</p></div>
+            </div>
             <p className="text-center text-[11px] text-slate-400">Discipline and academic excellence • Yerima Ahmadu Royal Academy, Baba Ya’u, Jalingo</p>
           </div>
         </div>
@@ -684,7 +701,7 @@ function SalaryVouchers({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const staff=(db.accounts||[]).filter((a:any)=>a.role!=='student'&&a.active!==false);
   const [month,setMonth]=useState(11); const [year,setYear]=useState(2026); const [method,setMethod]=useState('Bank Transfer');
   const [amounts,setAmounts]=useState<Record<string,{gross:string;deduction:string}>>({});
-  const [msg,setMsg]=useState(''); const [printing,setPrinting]=useState<any>(null);
+  const [msg,setMsg]=useState(''); const [printing,setPrinting]=useState<any>(null); const [printAll,setPrintAll]=useState(false);
   const vouchers=(db.salaryVouchers||[]).filter((v:any)=>v.month===month&&v.year===year);
   const totGross=vouchers.reduce((a:number,v:any)=>a+(v.gross||0),0), totDed=vouchers.reduce((a:number,v:any)=>a+(v.deduction||0),0), totNet=vouchers.reduce((a:number,v:any)=>a+(v.net||0),0);
   const amtFor=(id:string,role:string)=>amounts[id]||{gross:'',deduction:''};
@@ -709,15 +726,64 @@ function SalaryVouchers({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
       </tbody></table></div>
     </div>
     <div className="mt-4 grid gap-3 sm:grid-cols-4"><Stat label="Vouchers this month" v={String(vouchers.length)}/><Stat label="Total gross" v={fmt(totGross)}/><Stat label="Total deductions" v={fmt(totDed)}/><Stat label="Net payable" v={fmt(totNet)}/></div>
-    <h3 className="mt-8 font-display text-2xl font-semibold">Payment Vouchers — {SALARY_MONTHS[month]} {year}</h3>
+    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <h3 className="font-display text-2xl font-semibold">Payment Vouchers — {SALARY_MONTHS[month]} {year}</h3>
+      <button onClick={()=>setPrintAll(true)} disabled={vouchers.length===0} className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold hover:border-brand-600 disabled:cursor-not-allowed disabled:opacity-40"><Printer size={16}/> Print all staff list</button>
+    </div>
     <div className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto scrollbar-thin"><table className="w-full min-w-[860px] text-sm"><thead><tr className="bg-navy-900 text-left text-white"><th className="px-3 py-2.5">Voucher No.</th><th className="px-3 py-2.5">Staff</th><th className="px-3 py-2.5">Gross</th><th className="px-3 py-2.5">Deductions</th><th className="px-3 py-2.5">Net Payable</th><th className="px-3 py-2.5">Method</th><th className="px-3 py-2.5">Status</th><th className="px-3 py-2.5">Action</th></tr></thead><tbody>
       {vouchers.map((v:any)=>(<tr key={v.id} className="border-b border-slate-100"><td className="px-3 py-2.5 font-mono text-[13px] font-bold">{v.voucherNo}</td><td className="px-3 py-2.5"><b>{v.staffName}</b><p className="text-xs capitalize text-slate-400">{ROLE_META[v.role as keyof typeof ROLE_META]?.label||v.role}</p></td><td className="px-3 py-2.5">{fmt(v.gross)}</td><td className="px-3 py-2.5">{fmt(v.deduction)}</td><td className="px-3 py-2.5 font-bold">{fmt(v.net)}</td><td className="px-3 py-2.5">{v.method}</td><td className="px-3 py-2.5"><StatusPill status={v.status}/></td><td className="px-3 py-2.5"><div className="flex flex-wrap gap-1.5"><button onClick={()=>setPrinting(v)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold hover:border-brand-600"><Printer size={13}/> Print voucher</button>{v.status!=='Paid'?<button onClick={()=>setStatus(v.id,'Paid')} className="rounded-md bg-brand-600 px-2.5 py-1.5 text-xs font-bold text-white">Mark Paid</button>:<button onClick={()=>setStatus(v.id,'Draft')} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold">To Draft</button>}<button onClick={()=>mutate((d:any)=>{d.salaryVouchers=d.salaryVouchers.filter((x:any)=>x.id!==v.id);})} className="rounded-md border border-red-200 px-2 py-1.5 text-red-600" aria-label="Delete voucher"><Trash2 size={13}/></button></div></td></tr>))}
       {vouchers.length===0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-slate-500">No vouchers for {SALARY_MONTHS[month]} {year} yet — set salaries above and choose “Generate vouchers for all staff”.</td></tr>}
     </tbody></table></div></div>
+    {printAll && <div className="fixed inset-0 z-[75] overflow-auto bg-navy-950/70 p-3 sm:p-6" onClick={()=>setPrintAll(false)}>
+      <div className="mx-auto max-w-5xl">
+        <div className="no-print mb-3 flex justify-end gap-2">
+          <button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-md bg-gold-400 px-4 py-2.5 text-sm font-bold text-navy-900"><Printer size={16}/> Print A4 staff list</button>
+          <button onClick={()=>setPrintAll(false)} className="rounded-md bg-white px-4 py-2.5 text-sm font-bold"><X size={15} className="inline"/> Close</button>
+        </div>
+        <div id="print-report" className="staff-voucher-list bg-white p-8 shadow-2xl" onClick={e=>e.stopPropagation()}>
+          <div className="text-center">
+            <img src="/assets/original/logo.png" alt="" className="mx-auto h-16 w-14 object-contain"/>
+            <h2 className="mt-2 font-display text-2xl font-semibold">Yerima Ahmadu Royal Academy</h2>
+            <p className="mt-1 text-xs" dir="rtl" lang="ar">مدرسة يريما أحمد ريال الأكادمية جالنغوا ولاية ترابا</p>
+            <p className="mt-2 text-sm font-bold uppercase tracking-[0.2em] text-slate-600">Monthly Staff Payment Voucher List</p>
+            <p className="mt-1 text-sm">{SALARY_MONTHS[month]} {year}</p>
+          </div>
+          <table className="mt-6 w-full border-collapse text-xs">
+            <thead>
+              <tr className="border border-slate-400 bg-slate-100 text-left">
+                <th className="border border-slate-400 p-2">S/N</th>
+                <th className="border border-slate-400 p-2">Staff Name</th>
+                <th className="border border-slate-400 p-2">Role</th>
+                <th className="border border-slate-400 p-2 text-right">Gross (₦)</th>
+                <th className="border border-slate-400 p-2 text-right">Deductions (₦)</th>
+                <th className="border border-slate-400 p-2 text-right">Net Pay (₦)</th>
+                <th className="border border-slate-400 p-2">Staff Signature</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vouchers.map((v:any,index:number)=><tr key={v.id} className="border border-slate-400">
+                <td className="border border-slate-400 p-2">{index+1}</td>
+                <td className="border border-slate-400 p-2 font-semibold">{v.staffName}</td>
+                <td className="border border-slate-400 p-2">{ROLE_META[v.role as keyof typeof ROLE_META]?.label||v.role}</td>
+                <td className="border border-slate-400 p-2 text-right">{Number(v.gross||0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                <td className="border border-slate-400 p-2 text-right">{Number(v.deduction||0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                <td className="border border-slate-400 p-2 text-right font-bold">{Number(v.net||0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                <td className="h-12 border border-slate-400 p-2"/>
+              </tr>)}
+            </tbody>
+          </table>
+          <div className="mt-5 grid grid-cols-3 gap-5 text-center text-xs">
+            <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Prepared By / Finance Officer</p></div>
+            <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Administrator</p></div>
+            <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Date</p></div>
+          </div>
+        </div>
+      </div>
+    </div>}
     {printing && createPortal(<div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-navy-950/70 p-4 backdrop-blur-sm" onClick={()=>setPrinting(null)}>
       <div className="w-full max-w-lg animate-pop">
         <div className="no-print mb-3 flex items-center justify-between gap-2"><p className="text-sm text-white/80">Salary payment voucher</p><div className="flex gap-2"><button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-navy-900"><Printer size={16}/> Print voucher</button><button onClick={()=>setPrinting(null)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-900"><X size={16}/> Close</button></div></div>
-        <div id="print-report" className="overflow-hidden rounded-xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
+        <div id="print-report" className="salary-voucher overflow-hidden rounded-xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
           <div className="bg-navy-900 px-6 py-5 text-center text-white"><img src="/assets/original/logo.png" alt="" className="mx-auto h-16 w-14 rounded-md bg-white object-cover p-0.5"/><h3 className="mt-3 font-display text-2xl font-semibold">Yerima Ahmadu <span className="hero-italic text-gold-300">Royal Academy</span></h3><p className="text-xs text-white/70" dir="rtl" lang="ar">مدرسة يريما أحمد ريال الأكادمية جالنغوا ولاية ترابا</p><p className="mt-1 text-[11px] text-white/60">Baba Ya’u, Jalingo, Taraba State • yerimaahmaduroyalacademy@gmail.com</p><p className="mt-2 text-[11px] font-bold uppercase tracking-[0.25em] text-gold-300">Monthly Salary Payment Voucher</p></div>
           <div className="space-y-2.5 px-6 py-5 text-sm">
             <div className="flex justify-between"><span className="text-slate-500">Voucher No.</span><b className="font-mono">{printing.voucherNo}</b></div>
@@ -732,9 +798,10 @@ function SalaryVouchers({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
               <div className="flex justify-between border-t border-slate-200 pt-2 text-base"><span className="font-bold">Net Payable</span><b>{fmt(printing.net)}</b></div>
             </div>
             <p className="text-xs text-slate-400">Prepared by {printing.preparedBy||user.name} • {printing.createdAt?new Date(printing.createdAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):''}</p>
-            <div className="grid grid-cols-2 gap-6 pt-4 text-center text-xs">
-              <div><div className="h-10 border-b border-slate-300"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Finance Officer</p></div>
-              <div><div className="h-10 border-b border-slate-300"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Administrator</p></div>
+            <div className="grid grid-cols-3 gap-5 pt-8 text-center text-xs">
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Staff Signature</p></div>
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Finance Officer</p></div>
+              <div><div className="h-12 border-b border-slate-400"/><p className="mt-1.5 font-bold uppercase tracking-widest text-slate-500">Administrator</p></div>
             </div>
             <p className="text-center text-[11px] text-slate-400">Discipline and academic excellence • Yerima Ahmadu Royal Academy, Baba Ya’u, Jalingo</p>
           </div>
