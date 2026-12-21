@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GraduationCap, Wallet, FileText, UserPlus, ChevronDown, ArrowRight, ArrowUpRight, Phone, Mail, MapPin, Clock, Menu, X, Maximize2, Plus, Minus, ShieldCheck, BookOpen, Heart, Sparkles, BellRing } from 'lucide-react';
+import { GraduationCap, Wallet, FileText, UserPlus, ChevronDown, ArrowRight, ArrowUpRight, Phone, Mail, MapPin, Clock, Menu, X, Maximize2, Plus, Minus, ShieldCheck, BookOpen, Heart, Sparkles, BellRing, Facebook, Instagram, Youtube, Music2, MessageCircle } from 'lucide-react';
 import { SECTIONS, CLASSES, type SessionUser } from '../lib/store';
 
 const GALLERY = [
@@ -27,6 +27,13 @@ export default function PublicSite({ navigate, settings, user }: { navigate:(h:s
   const email = settings?.email || 'yerimaahmaduroyalacademy@gmail.com';
   const address = settings?.address || "Baba Ya'u, Jalingo, Taraba State, Nigeria";
   const addressShort = address.replace(', Nigeria','');
+  const socialLinks=[
+    {label:'Facebook',href:settings?.facebook,Icon:Facebook},
+    {label:'Instagram',href:settings?.instagram,Icon:Instagram},
+    {label:'TikTok',href:settings?.tiktok,Icon:Music2},
+    {label:'YouTube',href:settings?.youtube,Icon:Youtube},
+    {label:'WhatsApp',href:settings?.whatsapp,Icon:MessageCircle},
+  ].filter(link=>typeof link.href==='string'&&link.href.trim());
 
   useEffect(()=>{
     const onScroll=()=>{ const ids=['home','about','academics','admissions','contact']; let cur='home'; for(const id of ids){ const el=document.getElementById(id); if(el && el.getBoundingClientRect().top<=140) cur=id; } setActive(cur); };
@@ -253,6 +260,12 @@ export default function PublicSite({ navigate, settings, user }: { navigate:(h:s
           <li><a className="inline-flex gap-2 hover:text-white" href="https://www.google.com/maps?cid=1167026720333329576" target="_blank" rel="noreferrer">Google listing <ArrowUpRight size={15}/></a></li>
         </ul></div>
       </div>
+      {socialLinks.length>0&&<div className="mx-auto max-w-7xl px-4 pb-6 sm:px-6">
+        <p className="text-xs font-bold uppercase tracking-widest text-gold-300">Follow the School</p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          {socialLinks.map(({label,href,Icon})=><a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={`Visit our ${label} account`} className="inline-flex items-center gap-2 rounded-md border border-white/15 px-3 py-2 text-sm text-white/80 transition hover:border-gold-300 hover:text-gold-300"><Icon size={17}/>{label}<ArrowUpRight size={13}/></a>)}
+        </div>
+      </div>}
       <div className="border-t border-white/10"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-[13px] text-white/55 sm:px-6"><span>© 2026 Yerima Ahmadu Royal Academy.</span><span>{settings?.motto||'Discipline and academic excellence.'}</span></div></div>
     </footer>
 
