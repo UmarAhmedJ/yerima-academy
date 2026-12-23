@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, UserPlus, Search, LogIn, LogOut, GraduationCap, Wallet, Banknote, FileText, ClipboardCheck, CalendarDays, PenLine, Settings, Table, LayoutGrid, Check, Copy, ShieldAlert, AlertCircle, Sparkles, KeyRound, Camera, MessageSquare, Trash2, Printer } from 'lucide-react';
 import { CLASSES, ROLE_META, TOOL_HASH, fmt, uid, type Role, type SessionUser, type SyncState } from '../lib/store';
-import { bootstrapAdmin, sessionFromProfile, signInWithUsername, signOutAuth } from '../lib/auth';
+import { bootstrapAdmin, getSetupState, sessionFromProfile, signInWithUsername, signOutAuth } from '../lib/auth';
 import { Avatar } from './ProfilePhoto';
 import StudentTools from './StudentTools';
 import StaffTools from './StaffTools';
@@ -13,8 +13,20 @@ const ROLES: Role[] = ['admin','finance-officer','exam-officer','admission-offic
 export type PortalRoute = { kind:'home'|'enroll'|'app-status'|'login-chooser'|'login'|'dashboard'|'tool'|'restricted'; role?:Role; tool?:string; presetClass?:string };
 
 export default function Portal({ route, db, mutate, user, login, logout, navigate, goSite, sync }:{ route:PortalRoute; db:any; mutate:(fn:(d:any)=>any)=>void; user:SessionUser|null; login:(u:SessionUser)=>void; logout:()=>void; navigate:(h:string)=>void; goSite:(id?:string)=>void; sync:SyncState }){
+  const [setup,setSetup]=useState<'unknown'|'needed'|'done'>(()=>((db.accounts||[]).length?'done':'unknown'));
+  useEffect(()=>{
+    let cancelled=false;
+    getSetupState()
+      .then(res=>{ if(!cancelled) setSetup(res.needsSetup?'needed':'done'); })
+      .catch(()=>{ if(!cancelled) setSetup(prev=>prev==='unknown'?(((db.accounts||[]).length)?'done':'needed'):prev); });
+    return ()=>{ cancelled=true; };
+  },[]); // eslint-disable-line
   if(route.kind==='login-chooser' || route.kind==='login'){
-    if(!(db.accounts||[]).length) return <FirstAdminSetup mutate={mutate} goSite={goSite} onCreated={(u)=>{login(u); navigate('#portal/staff-dashboard');}}/>;
+    if(setup==='unknown') return <LoginShell goSite={goSite} right={<>
+      <button onClick={()=>goSite('home')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15}/> Back to Website</button>
+      <p className="eyebrow mt-8 text-brand-600">School Portal</p><h1 className="mt-3 font-display text-4xl font-semibold">Checking school accounts…</h1><p className="mt-2 text-slate-600">Please wait a moment while we check whether the portal has been set up.</p>
+    </>}/>;
+    if(setup==='needed') return <FirstAdminSetup mutate={mutate} goSite={goSite} onAlreadySetUp={()=>setSetup('done')} onCreated={(u)=>{login(u); navigate('#portal/staff-dashboard');}}/>;
     if(route.kind==='login' && route.role) return <RoleLogin role={route.role} db={db} login={(u)=>{login(u); navigate('#portal/staff-dashboard');}} navigate={navigate} goSite={goSite}/>;
     return <LoginChooser navigate={navigate} goSite={goSite}/>;
   }
@@ -153,9 +165,9 @@ function LoginChooser({navigate,goSite}:{navigate:(h:string)=>void;goSite:(id?:s
     </div>
   </>}/>;
 }
-function FirstAdminSetup({mutate,goSite,onCreated}:{mutate:(fn:(d:any)=>any)=>void;goSite:(id?:string)=>void;onCreated:(u:SessionUser)=>void}){
+function FirstAdminSetup({mutate,goSite,onCreated,onAlreadySetUp}:{mutate:(fn:(d:any)=>any)=>void;goSite:(id?:string)=>void;onCreated:(u:SessionUser)=>void;onAlreadySetUp:()=>void}){
   const [name,setName]=useState(''); const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [confirm,setConfirm]=useState(''); const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
-  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; setErr(''); const n=name.trim(); const u=username.trim(); if(!n||!u){ setErr('Enter the administrator’s full name and a username.'); return; } if(password.length<6){ setErr('Choose a password with at least 6 characters.'); return; } if(password!==confirm){ setErr('The passwords do not match.'); return; } setBusy(true); try{ const profile=await bootstrapAdmin(n,u,password); const signedIn=await signInWithUsername(u,password); const account={id:profile.id,name:profile.name,username:profile.username,role:'admin' as const,classes:[] as string[],active:true}; mutate((d:any)=>{ d.accounts=[account,...(d.accounts||[]).filter((a:any)=>a.id!==profile.id)]; }); onCreated(sessionFromProfile(signedIn,account)); }catch(e:any){ setErr(e instanceof Error?e.message:String(e)); }finally{ setBusy(false); } };
+  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; setErr(''); const n=name.trim(); const u=username.trim(); if(!n||!u){ setErr('Enter the administrator’s full name and a username.'); return; } if(password.length<6){ setErr('Choose a password with at least 6 characters.'); return; } if(password!==confirm){ setErr('The passwords do not match.'); return; } setBusy(true); try{ const profile=await bootstrapAdmin(n,u,password); const signedIn=await signInWithUsername(u,password); const account={id:profile.id,name:profile.name,username:profile.username,role:'admin' as const,classes:[] as string[],active:true}; mutate((d:any)=>{ d.accounts=[account,...(d.accounts||[]).filter((a:any)=>a.id!==profile.id)]; }); onCreated(sessionFromProfile(signedIn,account)); }catch(e:any){ const msg=e instanceof Error?e.message:String(e); if(/setup is already complete/i.test(msg)){ onAlreadySetUp(); return; } setErr(msg); }finally{ setBusy(false); } };
   return <LoginShell goSite={goSite} right={<>
     <button onClick={()=>goSite('home')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15}/> Back to Website</button>
     <p className="eyebrow mt-8 text-brand-600">School Portal</p><h1 className="mt-3 font-display text-4xl font-semibold">Set up your administrator account</h1><p className="mt-2 text-slate-600">No accounts exist yet. Create the school Administrator account first — you can add teacher, finance and other staff accounts from Administration afterwards.</p>

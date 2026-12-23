@@ -109,6 +109,12 @@ export async function bootstrapAdmin(name: string, username: string, password: s
   return data as AccountProfile;
 }
 
+export async function getSetupState(): Promise<{ needsSetup: boolean }> {
+  const { data, error } = await supabase.rpc('portal_setup_state');
+  if (error) throw new Error(friendly(error.message));
+  return data as { needsSetup: boolean };
+}
+
 export async function createAccount(input: { name: string; username: string; password: string; role: Role; admissionNo?: string }): Promise<AccountProfile> {
   const { data, error } = await supabase.rpc('admin_create_account', {
     p_name: input.name,

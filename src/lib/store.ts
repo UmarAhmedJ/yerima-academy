@@ -205,7 +205,12 @@ export function useYaraDB(){
     const removed=Object.keys(prev||{}).filter(key=>!(key in next));
     if(Object.keys(changed).length||removed.length) pushChanges(changed,removed);
   };
-  const login=(u:SessionUser)=>{ setUser(u); try{localStorage.setItem(SES_KEY, JSON.stringify(u));}catch{} };
+  const ensureAccount=(u:SessionUser)=>{
+    if(!u || (dbRef.current.accounts||[]).some((a:any)=>a.id===u.id)) return;
+    const account:Account={ id:u.id, name:u.name, username:u.username, role:u.role, classes:u.classes||[], active:true, ...(u.subjects?{subjects:u.subjects}:{}), ...(u.admissionNo?{admissionNo:u.admissionNo}:{}) };
+    mutate((d:any)=>{ d.accounts=[account,...(d.accounts||[]).filter((a:any)=>a.id!==u.id)]; });
+  };
+  const login=(u:SessionUser)=>{ ensureAccount(u); setUser(u); try{localStorage.setItem(SES_KEY, JSON.stringify(u));}catch{} };
   const logout=useCallback(()=>{ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} void signOutAuth(); },[]);
   const reset=()=>{
     const prev=dbRef.current;
@@ -221,6 +226,7 @@ export function useYaraDB(){
       if(!profile){ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} return; }
       const acc=(dbRef.current.accounts||[]).find((a:any)=>a.id===profile.id);
       const next=sessionFromProfile(profile, acc);
+      ensureAccount(next);
       setUser(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
       try{localStorage.setItem(SES_KEY, JSON.stringify(next));}catch{}
     }).catch(()=>{ /* database offline: keep any cached session until it can be checked */ });
