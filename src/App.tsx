@@ -45,7 +45,7 @@ function parseRoute(hash:string, user:SessionUser|null): PortalRoute | {kind:'si
 }
 
 export default function App(){
-  const { db, mutate, user, login, logout } = useYaraDB();
+  const { db, mutate, user, login, logout, sync } = useYaraDB();
   const [hash,setHash]=useState(()=>window.location.hash||'#home');
   useEffect(()=>{ const on=()=>setHash(window.location.hash||'#home'); window.addEventListener('hashchange',on); return ()=>window.removeEventListener('hashchange',on); },[]);
   const navigate=useCallback((h:string)=>{
@@ -70,5 +70,5 @@ export default function App(){
     }
   },[hash]); // eslint-disable-line
   if(route.kind==='site') return <PublicSite navigate={navigate} settings={db.settings} user={user}/>;
-  return <Portal route={route} db={db} mutate={mutate} user={user} login={login} logout={logout} navigate={navigate} goSite={goSite}/>;
+  return <Portal route={route} db={db} mutate={mutate} user={user} login={login} logout={logout} navigate={navigate} goSite={goSite} sync={sync}/>;
 }

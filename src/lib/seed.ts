@@ -1,65 +1,5 @@
 export const SEED: any = {
- "accounts": [
-  {
-   "id": "s1",
-   "name": "Demo Administrator",
-   "username": "admin",
-   "password": "demo123",
-   "role": "admin",
-   "classes": [],
-   "active": true
-  },
-  {
-   "id": "s2",
-   "name": "Demo Teacher",
-   "username": "teacher",
-   "password": "demo123",
-   "role": "teacher",
-   "classes": [
-    "Primary 4",
-    "JSS 2"
-   ],
-   "active": true
-  },
-  {
-   "id": "exam",
-   "name": "Demo Exam Officer",
-   "username": "exam",
-   "password": "demo123",
-   "role": "exam-officer",
-   "classes": [],
-   "active": true
-  },
-  {
-   "id": "admissions",
-   "name": "Demo Admission Officer",
-   "username": "admission",
-   "password": "demo123",
-   "role": "admission-officer",
-   "classes": [],
-   "active": true
-  },
-  {
-   "id": "finance",
-   "name": "Demo Finance Officer",
-   "username": "finance",
-   "password": "demo123",
-   "role": "finance-officer",
-   "classes": [],
-   "active": true
-  },
-  {
-   "id": "student",
-   "name": "Fatima Abdullahi",
-   "username": "student",
-   "password": "demo123",
-   "role": "student",
-   "classes": [],
-   "admissionNo": "YARA/2024/012",
-   "photo": "/assets/default-student-photo.png",
-   "active": true
-  }
- ],
+ "accounts": [],
  "payments": [
   {
    "id": "p1",
@@ -281,9 +221,9 @@ export const SEED: any = {
    "opensAt": "",
    "closesAt": "",
    "status": "Published",
-   "author": "Demo Exam Officer",
+   "author": "Exam Officer",
    "authorId": "exam",
-   "reviewer": "Demo Exam Officer",
+   "reviewer": "Exam Officer",
    "questions": [
     {
      "id": "demo-q1",
@@ -470,14 +410,14 @@ export const SEED: any = {
    "nextTermBegins": "2026-01-12",
    "teacherComment": "Takes part in lessons. Regular revision will help build confidence.",
    "conduct": "Satisfactory",
-   "uploadedBy": "Demo Staff",
+   "uploadedBy": "School Office",
    "uploadedAt": "2025-12-15T09:00:00.000Z",
    "examApproval": {
-    "by": "Demo Exam Officer",
+    "by": "Exam Officer",
     "at": "2025-12-15T09:00:00.000Z"
    },
    "release": {
-    "by": "Demo Administrator",
+    "by": "School Administrator",
     "at": "2025-12-15T09:00:00.000Z"
    }
   },
@@ -596,14 +536,14 @@ export const SEED: any = {
    "nextTermBegins": "2026-01-12",
    "teacherComment": "Takes part in lessons. Regular revision will help build confidence.",
    "conduct": "Satisfactory",
-   "uploadedBy": "Demo Staff",
+   "uploadedBy": "School Office",
    "uploadedAt": "2025-12-15T09:00:00.000Z",
    "examApproval": {
-    "by": "Demo Exam Officer",
+    "by": "Exam Officer",
     "at": "2025-12-15T09:00:00.000Z"
    },
    "release": {
-    "by": "Demo Administrator",
+    "by": "School Administrator",
     "at": "2025-12-15T09:00:00.000Z"
    }
   },
@@ -730,14 +670,14 @@ export const SEED: any = {
    "nextTermBegins": "2026-01-12",
    "teacherComment": "Takes part in lessons. Regular revision will help build confidence.",
    "conduct": "Satisfactory",
-   "uploadedBy": "Demo Staff",
+   "uploadedBy": "School Office",
    "uploadedAt": "2025-12-15T09:00:00.000Z",
    "examApproval": {
-    "by": "Demo Exam Officer",
+    "by": "Exam Officer",
     "at": "2025-12-15T09:00:00.000Z"
    },
    "release": {
-    "by": "Demo Administrator",
+    "by": "School Administrator",
     "at": "2025-12-15T09:00:00.000Z"
    }
   },
@@ -840,14 +780,14 @@ export const SEED: any = {
    "nextTermBegins": "2026-01-12",
    "teacherComment": "Takes part in lessons. Regular revision will help build confidence.",
    "conduct": "Satisfactory",
-   "uploadedBy": "Demo Staff",
+   "uploadedBy": "School Office",
    "uploadedAt": "2025-12-15T09:00:00.000Z",
    "examApproval": {
-    "by": "Demo Exam Officer",
+    "by": "Exam Officer",
     "at": "2025-12-15T09:00:00.000Z"
    },
    "release": {
-    "by": "Demo Administrator",
+    "by": "School Administrator",
     "at": "2025-12-15T09:00:00.000Z"
    }
   }
@@ -963,7 +903,7 @@ export const SEED: any = {
    "id": "sal-demo-admin",
    "voucherNo": "SAL-2026-12-001",
    "staffId": "s1",
-   "staffName": "Demo Administrator",
+   "staffName": "School Administrator",
    "role": "admin",
    "month": 11,
    "year": 2026,
@@ -972,14 +912,14 @@ export const SEED: any = {
    "net": 240000,
    "method": "Bank Transfer",
    "status": "Paid",
-   "preparedBy": "Demo Finance Officer",
+   "preparedBy": "Finance Officer",
    "createdAt": "2026-12-15T09:00:00.000Z"
   },
   {
    "id": "sal-demo-teacher",
    "voucherNo": "SAL-2026-12-002",
    "staffId": "s2",
-   "staffName": "Demo Teacher",
+   "staffName": "Class Teacher",
    "role": "teacher",
    "month": 11,
    "year": 2026,
@@ -988,14 +928,14 @@ export const SEED: any = {
    "net": 145000,
    "method": "Bank Transfer",
    "status": "Paid",
-   "preparedBy": "Demo Finance Officer",
+   "preparedBy": "Finance Officer",
    "createdAt": "2026-12-15T09:05:00.000Z"
   },
   {
    "id": "sal-demo-exam",
    "voucherNo": "SAL-2026-12-003",
    "staffId": "exam",
-   "staffName": "Demo Exam Officer",
+   "staffName": "Exam Officer",
    "role": "exam-officer",
    "month": 11,
    "year": 2026,
@@ -1004,14 +944,14 @@ export const SEED: any = {
    "net": 174000,
    "method": "Bank Transfer",
    "status": "Paid",
-   "preparedBy": "Demo Finance Officer",
+   "preparedBy": "Finance Officer",
    "createdAt": "2026-12-15T09:10:00.000Z"
   },
   {
    "id": "sal-demo-admissions",
    "voucherNo": "SAL-2026-12-004",
    "staffId": "admissions",
-   "staffName": "Demo Admission Officer",
+   "staffName": "Admission Officer",
    "role": "admission-officer",
    "month": 11,
    "year": 2026,
@@ -1020,14 +960,14 @@ export const SEED: any = {
    "net": 176000,
    "method": "Bank Transfer",
    "status": "Paid",
-   "preparedBy": "Demo Finance Officer",
+   "preparedBy": "Finance Officer",
    "createdAt": "2026-12-15T09:15:00.000Z"
   },
   {
    "id": "sal-demo-finance",
    "voucherNo": "SAL-2026-12-005",
    "staffId": "finance",
-   "staffName": "Demo Finance Officer",
+   "staffName": "Finance Officer",
    "role": "finance-officer",
    "month": 11,
    "year": 2026,
@@ -1036,7 +976,7 @@ export const SEED: any = {
    "net": 173000,
    "method": "Bank Transfer",
    "status": "Paid",
-   "preparedBy": "Demo Administrator",
+   "preparedBy": "School Administrator",
    "createdAt": "2026-12-15T09:20:00.000Z"
   }
  ],

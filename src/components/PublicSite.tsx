@@ -10,7 +10,7 @@ const GALLERY = [
 ];
 const FAQS = [
   { q:'Which classes can I apply for?', a:'Applications are open from Pre Nursery through to SSS 3 — Nursery (Pre Nursery, Nursery 1–2), Primary (Primary 1–5) and Secondary (JSS 1–3, SSS 1–3). Select a class in the Academics section above or start a new enrollment in the School Portal and we will guide you from there.' },
-  { q:'How do I enroll my child?', a:'Use “New Enrollment” in the School Portal to preview an admission application with your child and guardian details — it takes a few minutes and gives you a reference number (saved in your browser in this preview). You can check it any time with “Application Status”. The school office then confirms class availability with you directly on the phone number you provide. You can also visit the school office, Baba Ya’u, Jalingo, Monday to Friday, 7:00 am – 4:00 pm.' },
+  { q:'How do I enroll my child?', a:'Use “New Enrollment” in the School Portal to submit an admission application with your child and guardian details — it takes a few minutes and gives you a reference number. You can check it any time with “Application Status”. The school office then confirms class availability with you directly on the phone number you provide. You can also visit the school office, Baba Ya’u, Jalingo, Monday to Friday, 7:00 am – 4:00 pm.' },
   { q:'Where do I find the current school fees?', a:'Only the school office can confirm the current school fees. Please call or email the school office before making a payment, and keep your receipt reference.' },
 ];
 
@@ -70,7 +70,7 @@ export default function PublicSite({ navigate, settings, user }: { navigate:(h:s
           <div className="relative" onClick={e=>e.stopPropagation()}>
             <button onClick={()=>{setAdmOpen(v=>!v); setLoginOpen(false);}} className="inline-flex items-center gap-1 px-1 py-2 text-[15px] font-medium text-slate-600 hover:text-navy-900">Admissions <ChevronDown size={15} className={admOpen?'rotate-180 transition':''}/></button>
             {admOpen && <div className="animate-pop absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-              <DropItem label="Apply for Admission" sub="Start a sample application" onClick={()=>goPortal('#portal/enroll')}/>
+              <DropItem label="Apply for Admission" sub="Start an application" onClick={()=>goPortal('#portal/enroll')}/>
               <DropItem label="Check Application Status" sub="Track with your reference" onClick={()=>goPortal('#portal/application-status')}/>
               <DropItem label="Admissions Information" sub="Classes, fees & FAQs" onClick={()=>{setAdmOpen(false); goSection('admissions');}}/>
             </div>}
@@ -165,7 +165,7 @@ export default function PublicSite({ navigate, settings, user }: { navigate:(h:s
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div><p className="eyebrow text-brand-600">Academics</p><h2 className="mt-4 font-display text-4xl font-semibold sm:text-5xl">Learning at every stage<span className="text-brand-600">.</span></h2></div>
-            <p className="max-w-sm text-[15px] leading-relaxed text-slate-600">Explore the three school sections and select a class to start a sample enrollment.</p>
+            <p className="max-w-sm text-[15px] leading-relaxed text-slate-600">Explore the three school sections and select a class to begin an enrollment.</p>
           </div>
           <div className="mt-10 grid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:grid-cols-3" role="tablist" aria-label="School sections">
             {(Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).map((k,i)=>{ const s=SECTIONS[k]; const sel=section===k; return (
@@ -199,7 +199,7 @@ export default function PublicSite({ navigate, settings, user }: { navigate:(h:s
             </div>
             <div className="mt-9 flex flex-wrap items-center gap-4">
               <a href={phoneHref} className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700"><Phone size={17}/> Contact Admissions</a>
-              <button onClick={()=>goPortal('#portal/enroll')} className="group inline-flex items-center gap-2 border-b-2 border-navy-900 pb-1 font-bold">Preview enrollment <ArrowRight size={17} className="transition group-hover:translate-x-1"/></button>
+              <button onClick={()=>goPortal('#portal/enroll')} className="group inline-flex items-center gap-2 border-b-2 border-navy-900 pb-1 font-bold">Start enrollment <ArrowRight size={17} className="transition group-hover:translate-x-1"/></button>
             </div>
           </div>
           <div>

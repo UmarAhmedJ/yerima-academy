@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SEED } from './seed';
+import { fetchPortalCollections, upsertPortalCollections, deletePortalCollections, type PortalDB } from './sync';
+import { getCurrentProfile, onAuthSignedOut, sessionFromProfile, signOutAuth } from './auth';
 
 export type Role = 'admin'|'teacher'|'exam-officer'|'admission-officer'|'finance-officer'|'student';
-export interface Account { id:string; name:string; username:string; password:string; role:Role; classes:string[]; subjects?:string[]; active?:boolean; admissionNo?:string; photo?:string; }
+export interface Account { id:string; name:string; username:string; role:Role; classes:string[]; subjects?:string[]; active?:boolean; admissionNo?:string; photo?:string; phone?:string; email?:string; qualification?:string; }
 export interface SessionUser { id:string; name:string; username:string; role:Role; classes:string[]; subjects?:string[]; admissionNo?:string; }
 
 export const CLASSES = ['Pre Nursery','Nursery 1','Nursery 2','Primary 1','Primary 2','Primary 3','Primary 4','Primary 5','JSS 1','JSS 2','JSS 3','SSS 1','SSS 2','SSS 3'];
@@ -84,6 +86,7 @@ export const SECTIONS: Record<string,{label:string;range:string;title:string;des
 export const ROLE_META: Record<Role,{label:string;short:string;desc:string;tools:{id:string;label:string;icon:string;desc:string}[]}> = {
   admin:{label:'Administrator',short:'Admin',desc:'Manage accounts, website settings and every school workspace.',tools:[
     {id:'marks',label:'Student Marks',icon:'GraduationCap',desc:'Record assessments and verify or release terminal reports.'},
+    {id:'teacher-enrollment',label:'Teacher Enrollment',icon:'UserPlus',desc:'Review teacher applications and approve accounts.'},
     {id:'spreadsheet',label:'Marks Spreadsheet',icon:'Table',desc:'Administrator spreadsheet — C.A & Exam marks by student and subject.'},
     {id:'attendance',label:'Attendance',icon:'ClipboardCheck',desc:'Record daily attendance for your assigned classes.'},
     {id:'papers',label:'Exam Papers',icon:'FileText',desc:'Write, review and publish class assessments.'},
@@ -120,6 +123,7 @@ export const ROLE_META: Record<Role,{label:string;short:string;desc:string;tools
   ]},
   'finance-officer':{label:'Finance Officer',short:'Finance Officer',desc:'Upload student results, set student fees, record payments and make monthly salary vouchers.',tools:[
     {id:'marks',label:'Student Marks',icon:'GraduationCap',desc:'Upload results and verify or release terminal reports.'},
+    {id:'teacher-enrollment',label:'Teacher Enrollment',icon:'UserPlus',desc:'Enter teacher applications and track their approval.'},
     {id:'finance',label:'Finance Desk',icon:'Wallet',desc:'Set term fees and record fee payments.'},
     {id:'salary',label:'Salary Vouchers',icon:'Banknote',desc:'Make monthly salary payment vouchers for all teachers and staff.'},
     {id:'salary-record',label:'My Salary Payments',icon:'Banknote',desc:'View and print your own salary payment records.'},
@@ -132,7 +136,7 @@ export const ROLE_META: Record<Role,{label:string;short:string;desc:string;tools
     {id:'change-password',label:'Change Password',icon:'KeyRound',desc:'Change your login password.'},
   ]},
 };
-export const TOOL_HASH: Record<string,string> = { marks:'staff-results', spreadsheet:'staff-spreadsheet', attendance:'staff-attendance', papers:'staff-questions', schedules:'staff-schedule', admissions:'staff-enrollments', finance:'staff-finance', salary:'staff-salary', 'salary-record':'staff-salary-record', signatures:'staff-signatures', administration:'staff-admin', 'term-dates':'staff-term-dates', messages:'staff-messages', results:'results', fees:'fees', 'change-password':'change-password', 'profile-photo':'profile-photo' };
+export const TOOL_HASH: Record<string,string> = { marks:'staff-results', 'teacher-enrollment':'staff-teacher-enrollment', spreadsheet:'staff-spreadsheet', attendance:'staff-attendance', papers:'staff-questions', schedules:'staff-schedule', admissions:'staff-enrollments', finance:'staff-finance', salary:'staff-salary', 'salary-record':'staff-salary-record', signatures:'staff-signatures', administration:'staff-admin', 'term-dates':'staff-term-dates', messages:'staff-messages', results:'results', fees:'fees', 'change-password':'change-password', 'profile-photo':'profile-photo' };
 export const HASH_TOOL: Record<string,string> = Object.fromEntries(Object.entries(TOOL_HASH).map(([k,v])=>[v,k]));
 
 export function grade(avg:number){ if(avg>=75) return 'A — Excellent'; if(avg>=65) return 'B — Very Good'; if(avg>=55) return 'C — Credit'; if(avg>=45) return 'D — Pass'; return 'E — Needs Support'; }
@@ -141,17 +145,99 @@ export const uid = (p:string)=> p+Date.now().toString(36)+Math.random().toString
 
 const DB_KEY='yara_portal_db_v2';
 const SES_KEY='yara_session_v2';
-function loadDB():any{ try{ const raw=localStorage.getItem(DB_KEY); if(raw){ const d=JSON.parse(raw); if(d && d.accounts) return d; } }catch{} const d=JSON.parse(JSON.stringify(SEED)); try{localStorage.setItem(DB_KEY, JSON.stringify(d));}catch{} return d; }
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function sanitizeAccounts(d:any){
+  if(!d || !Array.isArray(d.accounts)) return d;
+  let changed=false;
+  const accounts=d.accounts.flatMap((a:any)=>{
+    if(!a || !UUID_RE.test(String(a.id||''))){ changed=true; return []; }
+    if('password' in a){ changed=true; const rest={...a}; delete rest.password; return [rest]; }
+    return [a];
+  });
+  return changed?{...d,accounts}:d;
+}
+function loadDB():any{ try{ const raw=localStorage.getItem(DB_KEY); if(raw){ const d=JSON.parse(raw); if(d && d.accounts){ const cleaned=sanitizeAccounts(d); if(cleaned!==d){ try{localStorage.setItem(DB_KEY, JSON.stringify(cleaned));}catch{} } return cleaned; } } }catch{} const d=JSON.parse(JSON.stringify(SEED)); try{localStorage.setItem(DB_KEY, JSON.stringify(d));}catch{} return d; }
+
+export type SyncStatus = 'connecting'|'synced'|'error';
+export interface SyncState { status:SyncStatus; lastSyncedAt?:string; error?:string }
 
 export function useYaraDB(){
   const [db,setDb]=useState<any>(()=>loadDB());
   const [user,setUser]=useState<SessionUser|null>(()=>{ try{ const r=localStorage.getItem(SES_KEY); return r?JSON.parse(r):null; }catch{ return null; } });
-  const save=(next:any)=>{ setDb(next); try{localStorage.setItem(DB_KEY, JSON.stringify(next));}catch{} };
-  const mutate=(fn:(draft:any)=>any)=>{ const draft=JSON.parse(JSON.stringify(db)); const out=fn(draft); save(out===undefined?draft:out); };
+  const [sync,setSync]=useState<SyncState>({status:'connecting'});
+  const dbRef=useRef(db);
+  const touchedRef=useRef(false);
+  const markSynced=()=>setSync({status:'synced',lastSyncedAt:new Date().toISOString()});
+  const markError=(e:unknown)=>setSync({status:'error',error:e instanceof Error?e.message:String(e)});
+  const save=(next:any)=>{ dbRef.current=next; setDb(next); try{localStorage.setItem(DB_KEY, JSON.stringify(next));}catch{} };
+  useEffect(()=>{
+    let cancelled=false;
+    (async()=>{
+      try{
+        const remote=await fetchPortalCollections();
+        if(cancelled) return;
+        if(remote && !touchedRef.current){
+          const cleaned=sanitizeAccounts(remote);
+          const merged:any={...JSON.parse(JSON.stringify(SEED)),...dbRef.current,...cleaned};
+          save(merged);
+          const push:PortalDB={};
+          Object.keys(merged).forEach(key=>{ if(!(key in cleaned) || JSON.stringify(cleaned[key])!==JSON.stringify(remote[key])) push[key]=merged[key]; });
+          if(Object.keys(push).length) await upsertPortalCollections(push);
+        }
+        else { await upsertPortalCollections(dbRef.current); }
+        if(!cancelled) markSynced();
+      }catch(e){ if(!cancelled) markError(e); }
+    })();
+    return ()=>{ cancelled=true; };
+  },[]); // eslint-disable-line
+  const pushChanges=(changed:Record<string,unknown>,removed:string[])=>{
+    upsertPortalCollections(changed).then(()=>deletePortalCollections(removed)).then(markSynced).catch(markError);
+  };
+  const mutate=(fn:(draft:any)=>any)=>{
+    const prev=dbRef.current;
+    const draft=JSON.parse(JSON.stringify(prev));
+    const out=fn(draft);
+    const next=out===undefined?draft:out;
+    touchedRef.current=true;
+    save(next);
+    const changed:Record<string,unknown>={};
+    Object.keys(next).forEach(key=>{ if(JSON.stringify(next[key])!==JSON.stringify(prev?.[key])) changed[key]=next[key]; });
+    const removed=Object.keys(prev||{}).filter(key=>!(key in next));
+    if(Object.keys(changed).length||removed.length) pushChanges(changed,removed);
+  };
   const login=(u:SessionUser)=>{ setUser(u); try{localStorage.setItem(SES_KEY, JSON.stringify(u));}catch{} };
-  const logout=useCallback(()=>{ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} },[]);
-  const reset=()=>{ try{localStorage.removeItem(DB_KEY);}catch{} save(JSON.parse(JSON.stringify(SEED))); };
-  useEffect(()=>{ if(user){ const acc=(db.accounts as Account[]).find(a=>a.id===user.id); if(!acc){ logout(); } } },[db]); // eslint-disable-line
-  return { db, save, mutate, user, login, logout, reset };
+  const logout=useCallback(()=>{ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} void signOutAuth(); },[]);
+  const reset=()=>{
+    const prev=dbRef.current;
+    const fresh=JSON.parse(JSON.stringify(SEED));
+    save(fresh);
+    const removed=Object.keys(prev||{}).filter(key=>!(key in fresh));
+    pushChanges(fresh,removed);
+  };
+  useEffect(()=>{
+    let cancelled=false;
+    getCurrentProfile().then(profile=>{
+      if(cancelled) return;
+      if(!profile){ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} return; }
+      const acc=(dbRef.current.accounts||[]).find((a:any)=>a.id===profile.id);
+      const next=sessionFromProfile(profile, acc);
+      setUser(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
+      try{localStorage.setItem(SES_KEY, JSON.stringify(next));}catch{}
+    }).catch(()=>{ /* database offline: keep any cached session until it can be checked */ });
+    const sub = onAuthSignedOut(()=>{ setUser(null); try{localStorage.removeItem(SES_KEY);}catch{} });
+    return ()=>{ cancelled=true; sub.unsubscribe(); };
+  },[]); // eslint-disable-line
+  useEffect(()=>{
+    if(!user) return;
+    const acc=(db.accounts||[]).find((a:any)=>a.id===user.id);
+    if(!acc) return;
+    const classes=acc.classes||[];
+    const subjects=user.role==='teacher'?acc.subjects:undefined;
+    if(JSON.stringify(classes)===JSON.stringify(user.classes)&&JSON.stringify(subjects)===JSON.stringify(user.subjects)) return;
+    const next={...user,classes,subjects};
+    setUser(next);
+    try{localStorage.setItem(SES_KEY, JSON.stringify(next));}catch{}
+  },[db]); // eslint-disable-line
+  return { db, save, mutate, user, login, logout, reset, sync };
 }
 export function toSession(a:Account):SessionUser{ return {id:a.id,name:a.name,username:a.username,role:a.role,classes:a.classes||[],subjects:a.subjects,admissionNo:a.admissionNo}; }

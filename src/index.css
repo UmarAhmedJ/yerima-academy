@@ -162,6 +162,10 @@ input:focus, select:focus, textarea:focus { border-color:#2f6f6e !important; box
   #print-report .overflow-x-auto,
   #print-report .overflow-hidden,
   #print-report .overflow-auto { overflow:visible !important; }
+  #print-report.bulk-report-print .yara-report + .yara-report {
+    break-before:page;
+    page-break-before:always;
+  }
   #print-report.salary-voucher {
     position:relative !important;
     inset:auto !important;

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { GraduationCap, ClipboardCheck, FileText, CalendarDays, UserPlus, Wallet, Banknote, PenLine, Settings, Table as TableIcon, Plus, Trash2, Search, Download, Check, X, Eye, Upload, ShieldCheck, Pencil, Printer, MessageSquare, Send } from 'lucide-react';
+import { GraduationCap, ClipboardCheck, FileText, CalendarDays, UserPlus, Wallet, Banknote, PenLine, Settings, Table as TableIcon, Plus, Trash2, Search, Download, Check, X, Eye, Upload, ShieldCheck, Pencil, Printer, MessageSquare, Send, KeyRound } from 'lucide-react';
 import { CLASSES, TERMS, SESSIONS, CURRENT_SESSION, SECTIONS, ROLE_META, fmt, uid, grade, ordinal, recalculateSectionRankings, assignClassArm, getClassLabel, classMatchesStudent, getClassOptions, getBaseClassName, type SessionUser } from '../lib/store';
+import { createAccount, setAccountActive, setAccountPassword, updateAccount } from '../lib/auth';
 import { ToolHeader, inp, Field, StatusPill, ToolIcon } from './Portal';
-import ReportCard from './ReportCard';
+import ReportCard, { BulkReportCards } from './ReportCard';
 import ProfilePhoto, { Avatar } from './ProfilePhoto';
 
 function sectionFor(cls:string){ const baseClass=getBaseClassName(cls); for(const s of Object.values(SECTIONS)) if(s.classes.includes(baseClass)){ const group=s.subjectGroups?.find(g=>g.classes.includes(baseClass)); return group?{...s,subjects:group.subjects}:s; } return SECTIONS.primary; }
@@ -31,11 +32,13 @@ function teacherHasClass(user:SessionUser,student:any){
   });
 }
 function calcSubjects(subjects:any[]){ const subs=subjects.map(s=>({ ...s, ca1:Number(s.ca1)||0, ca2:Number(s.ca2)||0, exam:Number(s.exam)||0, total:(Number(s.ca1)||0)+(Number(s.ca2)||0)+(Number(s.exam)||0) })); const totalScore=subs.reduce((a,s)=>a+s.total,0); const average=subs.length?+(totalScore/subs.length).toFixed(1):0; return {subs,totalScore,average}; }
+type MarksResult={id:string;admissionNo:string;studentName:string;className:string;classArm?:string;term:string;session:string;average?:number;examApproval?:unknown;release?:unknown};
 
 export default function StaffTools({tool,db,mutate,user,navigate}:{tool:string;db:any;mutate:(fn:(d:any)=>any)=>void;user:SessionUser;navigate:(h:string)=>void}){
   switch(tool){
     case 'profile-photo': return <ProfilePhoto db={db} mutate={mutate} user={user}/>;
     case 'marks': return <Marks db={db} mutate={mutate} user={user}/>;
+    case 'teacher-enrollment': return <TeacherEnrollment db={db} mutate={mutate} user={user}/>;
     case 'spreadsheet': return <Spreadsheet db={db} mutate={mutate} user={user}/>;
     case 'attendance': return <Attendance db={db} mutate={mutate} user={user}/>;
     case 'papers': return <Papers db={db} mutate={mutate} user={user}/>;
@@ -56,11 +59,21 @@ function Marks({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const canUpload=user.role==='admin'||user.role==='finance-officer';
   const canRecord=canUpload||user.role==='teacher';
   const [q,setQ]=useState(''); const [open,setOpen]=useState<any>(null); const [showForm,setShowForm]=useState(false); const [msg,setMsg]=useState('');
-  const allResults=(db.results||[]);
+  const allResults:MarksResult[]=(db.results||[]);
   const [bulkTerm,setBulkTerm]=useState(allResults[0]?.term||TERMS[0]);
   const [bulkSession,setBulkSession]=useState(allResults[0]?.session||SESSIONS[0]);
+  const [printClass,setPrintClass]=useState('');
+  const [printTerm,setPrintTerm]=useState(allResults[0]?.term||TERMS[0]);
+  const [printSession,setPrintSession]=useState(allResults[0]?.session||SESSIONS[0]);
   const termOptions=[...new Set([...TERMS,...allResults.map((r:any)=>r.term).filter(Boolean)])];
   const sessionOptions=[...new Set([...SESSIONS,...allResults.map((r:any)=>r.session).filter(Boolean)])];
+  const printClassOptions=getClassOptions([...(db.roster||[]),...allResults.map(r=>({className:r.className,classArm:r.classArm}))]);
+  const printResults=allResults
+    .filter(r=>printClass&&r.term===printTerm&&r.session===printSession&&classMatchesStudent({className:r.className,classArm:r.classArm},printClass))
+    .sort((a,b)=>String(a.studentName||'').localeCompare(String(b.studentName||'')));
+  const printPhotos:Record<string,string>={};
+  const accounts:{admissionNo?:string;photo?:string}[]=db.accounts||[];
+  accounts.forEach(account=>{ if(account.admissionNo&&account.photo) printPhotos[account.admissionNo]=account.photo; });
   const scopedResults=allResults.filter((r:any)=>r.term===bulkTerm&&r.session===bulkSession);
   const releaseCandidates=scopedResults.filter((r:any)=>r.examApproval&&!r.release);
   const withdrawCandidates=scopedResults.filter((r:any)=>r.release);
@@ -112,15 +125,180 @@ function Marks({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
         <button disabled={!withdrawCandidates.length} onClick={()=>bulkAct('withdraw')} className="inline-flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 disabled:cursor-not-allowed disabled:opacity-50"><X size={16}/> Withdraw {withdrawCandidates.length} released</button>
       </div>
     </section>}
+    {canUpload && <section className="mt-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h3 className="font-display text-xl font-semibold">Bulk print student results</h3><p className="mt-1 text-sm text-slate-500">Choose a class, term and session to print every saved report for that group.</p></div>
+        <div className="flex flex-wrap gap-3">
+          <Field label="Class / Section"><select value={printClass} onChange={e=>setPrintClass(e.target.value)} className={inp}><option value="">Select a class</option>{printClassOptions.map(c=><option key={c}>{c}</option>)}</select></Field>
+          <Field label="Term"><select value={printTerm} onChange={e=>setPrintTerm(e.target.value)} className={inp}>{termOptions.map((term:string)=><option key={term}>{term}</option>)}</select></Field>
+          <Field label="School session"><select value={printSession} onChange={e=>setPrintSession(e.target.value)} className={inp}>{sessionOptions.map((session:string)=><option key={session}>{session}</option>)}</select></Field>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button disabled={!printResults.length} onClick={()=>setOpen(printResults)} className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Printer size={16}/> Print {printResults.length} {printResults.length===1?'result':'results'}</button>
+        {printClass&&<p className="text-sm text-slate-500">{printResults.length?`${printResults.length} saved report(s) found for ${printClass}, ${printTerm} ${printSession}.`:`No saved reports for ${printClass}, ${printTerm} ${printSession}.`}</p>}
+      </div>
+    </section>}
     {showForm && canRecord && <ResultForm db={db} mutate={mutate} user={user} onDone={()=>{setShowForm(false); setMsg('Result saved. Verify and release it when ready.');}}/>}
     {canRecord && <SubjectScores db={db} mutate={mutate} user={user} onDone={(m:string)=>setMsg(m)}/>}
     <div className="mt-5 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto scrollbar-thin"><table className="w-full min-w-[760px] text-sm"><thead><tr className="bg-navy-900 text-left text-white"><th className="px-4 py-3">Student</th><th className="px-3 py-3">Class / Term</th><th className="px-3 py-3">Average</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Actions</th></tr></thead><tbody>
       {results.map((r:any)=>(<tr key={r.id} className="border-b border-slate-100"><td className="px-4 py-3"><b>{r.studentName}</b><p className="text-xs text-slate-400">{r.admissionNo}</p></td><td className="px-3 py-3">{r.className}{r.classArm||''}<p className="text-xs text-slate-400">{r.term} / {r.session}</p></td><td className="px-3 py-3 font-bold">{r.average}%</td><td className="px-3 py-3">{r.release?<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">Released</span>:r.examApproval?<span className="rounded-full bg-brand-100 px-2.5 py-1 text-xs font-bold text-brand-700 ring-1 ring-brand-600/20">Verified</span>:<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">Draft</span>}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-1.5"><button onClick={()=>setOpen(r)} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold hover:border-brand-600">Report</button>{canUpload && !r.examApproval && <button onClick={()=>act(r.id,'verify')} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold hover:border-brand-600">Verify</button>}{canUpload && r.examApproval && !r.release && <button onClick={()=>act(r.id,'release')} className="rounded-md bg-brand-600 px-2.5 py-1.5 text-xs font-bold text-white">Release</button>}{canUpload && r.release && <button onClick={()=>act(r.id,'withdraw')} className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800">Withdraw report</button>}{canUpload && <button onClick={()=>act(r.id,'delete')} className="rounded-md border border-red-200 px-2 py-1.5 text-red-600" aria-label="Delete result"><Trash2 size={14}/></button>}</div></td></tr>))}
       {results.length===0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">No results match your search.</td></tr>}
     </tbody></table></div></div>
-    {open && <ReportCard result={open} signatures={db.signatures} onClose={()=>setOpen(null)}/>}
+    {Array.isArray(open) ? <BulkReportCards results={open} signatures={db.signatures} studentPhotos={printPhotos} onClose={()=>setOpen(null)}/> : open && <ReportCard result={open} signatures={db.signatures} onClose={()=>setOpen(null)}/>}
   </div>;
 }
+function TeacherEnrollment({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
+  const canApprove=user.role==='admin';
+  const [form,setForm]=useState({name:'',phone:'',email:'',qualification:'',classes:[] as string[],subjects:[] as string[]});
+  const [message,setMessage]=useState('');
+  const [approvalId,setApprovalId]=useState('');
+  const [username,setUsername]=useState('');
+  const [password,setPassword]=useState('');
+  const [approvalError,setApprovalError]=useState('');
+  const [issuedCredentials,setIssuedCredentials]=useState<{name:string;username:string;password:string}|null>(null);
+  const [approving,setApproving]=useState(false);
+  const applications=db.teacherApplications||[];
+  const availableSubjects=useMemo(()=>[...new Set(form.classes.flatMap(cls=>sectionFor(cls).subjects))],[form.classes]);
+
+  const toggleClass=(cls:string)=>setForm(current=>{
+    const classes=current.classes.includes(cls)?current.classes.filter(item=>item!==cls):[...current.classes,cls];
+    const subjects=[...new Set(classes.flatMap(item=>sectionFor(item).subjects))];
+    return {...current,classes,subjects:current.subjects.filter(subject=>subjects.includes(subject))};
+  });
+  const toggleSubject=(subject:string)=>setForm(current=>({...current,subjects:current.subjects.includes(subject)?current.subjects.filter(item=>item!==subject):[...current.subjects,subject]}));
+  const submit=(event:any)=>{
+    event.preventDefault();
+    setMessage('');
+    if(!form.name.trim()||!form.phone.trim()||!form.qualification.trim()){
+      setMessage('Enter the teacher’s full name, phone number and qualification.');
+      return;
+    }
+    if(!form.classes.length||!form.subjects.length){
+      setMessage('Select at least one requested class and one subject.');
+      return;
+    }
+    const application={id:uid('tapp'),...form,name:form.name.trim(),phone:form.phone.trim(),email:form.email.trim(),qualification:form.qualification.trim(),status:'Pending',submittedBy:user.name,submittedAt:new Date().toISOString()};
+    mutate((draft:any)=>{ draft.teacherApplications=[application,...(draft.teacherApplications||[])]; });
+    setForm({name:'',phone:'',email:'',qualification:'',classes:[],subjects:[]});
+    setMessage('Teacher application added for Administrator review.');
+  };
+  const startApproval=(application:any)=>{
+    const suggestedUsername=String(application.name||'teacher').toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.+|\.+$/g,'');
+    setApprovalId(application.id);
+    setUsername(suggestedUsername);
+    setPassword('');
+    setApprovalError('');
+    setIssuedCredentials(null);
+  };
+  const approve=async(application:any)=>{
+    if(!canApprove||approving) return;
+    const accountUsername=username.trim();
+    if(!accountUsername||password.length<6){
+      setApprovalError('Enter a username and a password with at least 6 characters.');
+      return;
+    }
+    const currentApp=(db.teacherApplications||[]).find((item:any)=>item.id===application.id);
+    if(!currentApp||currentApp.status!=='Pending'){
+      setApprovalError('This application is no longer pending review.');
+      setApprovalId('');
+      return;
+    }
+    setApproving(true); setApprovalError('');
+    try{
+      const profile=await createAccount({ name:currentApp.name, username:accountUsername, password, role:'teacher' });
+      mutate((draft:any)=>{
+        const current=(draft.teacherApplications||[]).find((item:any)=>item.id===application.id);
+        if(current){
+          current.status='Approved';
+          current.accountId=profile.id;
+          current.approvedBy=user.name;
+          current.approvedAt=new Date().toISOString();
+        }
+        const account={id:profile.id,name:profile.name,username:profile.username,role:'teacher',classes:current?.classes||currentApp.classes,subjects:current?.subjects||currentApp.subjects,phone:current?.phone||currentApp.phone,email:current?.email||currentApp.email,qualification:current?.qualification||currentApp.qualification,active:true};
+        draft.accounts=[account,...(draft.accounts||[]).filter((item:any)=>item.id!==profile.id)];
+      });
+      setIssuedCredentials({name:currentApp.name,username:profile.username,password});
+      setApprovalId('');
+      setPassword('');
+      setApprovalError('');
+      setMessage('Teacher approved and sign-in account created.');
+    }catch(e:any){
+      setApprovalError(e instanceof Error?e.message:String(e));
+    }finally{
+      setApproving(false);
+    }
+  };
+  const reject=(application:any)=>{
+    if(!canApprove||!window.confirm(`Reject the teacher application for ${application.name}?`)) return;
+    let rejected=false;
+    mutate((draft:any)=>{
+      const current=(draft.teacherApplications||[]).find((item:any)=>item.id===application.id);
+      if(current?.status==='Pending'){
+        current.status='Rejected';
+        current.reviewedBy=user.name;
+        current.reviewedAt=new Date().toISOString();
+        rejected=true;
+      }
+    });
+    setApprovalId('');
+    setMessage(rejected?'Teacher application rejected.':'This application is no longer pending review.');
+  };
+
+  return <div className="animate-fadeUp">
+    <ToolHeader icon={<UserPlus size={22}/>} title="Teacher Enrollment" desc="Administrator and Finance Officers can enter and review teacher applications. Only the Administrator can approve an application and create its sign-in account."/>
+    {message&&<p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{message}</p>}
+    {issuedCredentials&&canApprove&&<div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+      <p className="flex items-center gap-2 font-bold"><KeyRound size={16}/> Sign-in account created for {issuedCredentials.name}</p>
+      <p className="mt-2">Username: <b className="font-mono">{issuedCredentials.username}</b></p>
+      <p>Password: <b className="font-mono">{issuedCredentials.password}</b></p>
+      <p className="mt-2 text-xs">Share these credentials directly with the teacher. This password is shown only for this approval.</p>
+    </div>}
+    <form onSubmit={submit} className="mt-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="font-display text-xl font-semibold">Enter a teacher application</h2>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Teacher’s Full Name"><input value={form.name} onChange={event=>setForm(current=>({...current,name:event.target.value}))} placeholder="Full name" className={inp}/></Field>
+        <Field label="Phone Number"><input type="tel" value={form.phone} onChange={event=>setForm(current=>({...current,phone:event.target.value}))} placeholder="Contact number" className={inp}/></Field>
+        <Field label="Email (Optional)"><input type="email" value={form.email} onChange={event=>setForm(current=>({...current,email:event.target.value}))} placeholder="name@example.com" className={inp}/></Field>
+        <Field label="Qualification"><input value={form.qualification} onChange={event=>setForm(current=>({...current,qualification:event.target.value}))} placeholder="e.g. NCE, B.Ed." className={inp}/></Field>
+      </div>
+      <div className="mt-5">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-slate-500">Requested Classes</p>
+        <div className="flex flex-wrap gap-1.5">{CLASSES.map(cls=><button type="button" key={cls} onClick={()=>toggleClass(cls)} className={`rounded-full px-3 py-1.5 text-[13px] font-bold ${form.classes.includes(cls)?'bg-brand-600 text-white':'bg-slate-100 text-slate-600 hover:bg-brand-100'}`}>{cls}</button>)}</div>
+      </div>
+      {availableSubjects.length>0&&<div className="mt-5">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-slate-500">Requested Subjects</p>
+        <div className="flex flex-wrap gap-1.5">{availableSubjects.map(subject=><button type="button" key={subject} onClick={()=>toggleSubject(subject)} className={`rounded-full px-3 py-1.5 text-[13px] font-bold ${form.subjects.includes(subject)?'bg-brand-600 text-white':'bg-slate-100 text-slate-600 hover:bg-brand-100'}`}>{subject}</button>)}</div>
+      </div>}
+      <button className="mt-5 rounded-md bg-navy-900 px-5 py-3 font-bold text-white">Save teacher application</button>
+    </form>
+    <section className="mt-7">
+      <h2 className="font-display text-2xl font-semibold">Teacher Applications ({applications.length})</h2>
+      {applications.length===0?<p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-slate-500">No teacher applications have been entered yet.</p>:<div className="mt-3 space-y-3">
+        {applications.map((application:any)=><article key={application.id} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><h3 className="font-bold">{application.name}</h3><p className="mt-1 text-sm text-slate-600">{application.phone}{application.email?` • ${application.email}`:''} • {application.qualification}</p><p className="mt-1 text-sm text-slate-500">Classes: {(application.classes||[]).join(', ')||'—'}</p><p className="text-sm text-slate-500">Subjects: {(application.subjects||[]).join(', ')||'—'}</p><p className="mt-1 text-xs text-slate-400">Entered by {application.submittedBy} • {new Date(application.submittedAt).toLocaleDateString('en-GB')}</p></div>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${application.status==='Approved'?'bg-emerald-50 text-emerald-700':application.status==='Rejected'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-800'}`}>{application.status}</span>
+          </div>
+          {application.status==='Pending'&&canApprove&&<div className="mt-4">
+            {approvalId===application.id?<div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+              <p className="mb-3 flex items-center gap-2 font-bold"><KeyRound size={16}/> Approve and create teacher sign-in</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Username"><input value={username} onChange={event=>setUsername(event.target.value)} className={inp} autoComplete="off"/></Field>
+                <Field label="Temporary Password"><input type="password" value={password} onChange={event=>setPassword(event.target.value)} className={inp} autoComplete="new-password"/></Field>
+              </div>
+              {approvalError&&<p className="mt-3 text-sm font-semibold text-red-700">{approvalError}</p>}
+              <div className="mt-4 flex flex-wrap gap-2"><button onClick={()=>approve(application)} disabled={approving} className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{approving?'Creating account…':'Approve & create account'}</button><button type="button" onClick={()=>{setApprovalId('');setApprovalError('');}} className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold">Cancel</button></div>
+            </div>:<div className="flex flex-wrap gap-2"><button onClick={()=>startApproval(application)} className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white">Approve &amp; create sign-in</button><button onClick={()=>reject(application)} className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">Reject application</button></div>}
+          </div>}
+          {application.status==='Approved'&&application.approvedBy&&<p className="mt-3 text-xs text-slate-400">Approved by {application.approvedBy} • A teacher sign-in account was created.</p>}
+          {application.status==='Rejected'&&application.reviewedBy&&<p className="mt-3 text-xs text-slate-400">Reviewed by {application.reviewedBy}</p>}
+        </article>)}
+      </div>}
+    </section>
+  </div>;
+}
+
 function SubjectScores({db,mutate,user,onDone}:{db:any;mutate:any;user:SessionUser;onDone:(m:string)=>void}){
   const [cls,setCls]=useState(user.classes?.[0]||'Primary 4');
   const [subject,setSubject]=useState('Mathematics');
@@ -224,7 +402,7 @@ function Attendance({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const load=(mode:string)=>{ let names:string[]=[]; if(mode==='roster'){ names=(db.roster||[]).filter((r:any)=>classMatchesStudent(r,cls)).map((r:any)=>r.name); } else { const last=[...(db.attendance||[])].reverse().find((a:any)=>a.className===cls||classMatchesStudent({className:a.className,classArm:a.classArm},cls)); names=last?last.entries.map((e:any)=>e.studentName):[]; } if(!names.length){ setMsg('No list found for '+cls+(mode==='last'?' in previous records.':' on the register.')); return; } const prev=mode==='last'?[...(db.attendance||[])].reverse().find((a:any)=>a.className===cls||classMatchesStudent({className:a.className,classArm:a.classArm},cls)):null; setRows(names.map(n=>({name:n,status:prev?.entries.find((e:any)=>e.studentName===n)?.status||'Present'}))); setMsg(''); };
   const save=()=>{ if(!rows.length){ setMsg('Load a class list first.'); return; } mutate((d:any)=>{ d.attendance=[{id:uid('a'),date,className:cls,term,session,markedBy:user.name,markedAt:new Date().toISOString(),entries:rows.map(r=>({studentName:r.name,status:r.status}))},...(d.attendance||[])]; }); setMsg('Attendance saved for '+cls+' on '+date+'.'); };
   return <div className="animate-fadeUp">
-    <ToolHeader icon={<ClipboardCheck size={22}/>} title="Mark Attendance" desc="Record sample attendance or reuse a class list from a previous record."/>
+    <ToolHeader icon={<ClipboardCheck size={22}/>} title="Mark Attendance" desc="Record attendance or reuse a class list from a previous record."/>
     {msg && <p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{msg}</p>}
     <div className="mt-5 grid gap-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-4">
       <Field label="Class / Section"><select value={cls} onChange={e=>setCls(e.target.value)} className={inp}>{getClassOptions(db.roster).map(c=><option key={c}>{c}</option>)}</select></Field>
@@ -472,34 +650,73 @@ function Schedules({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
 
 function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const [q,setQ]=useState(''); const [filter,setFilter]=useState('All'); const [registerClass,setRegisterClass]=useState('All'); const [msg,setMsg]=useState(''); const [slip,setSlip]=useState<any>(null);
+  const [busy,setBusy]=useState(false);
   const canRegister=user.role==='admin'||user.role==='admission-officer';
   const [showReg,setShowReg]=useState(false);
   const [reg,setReg]=useState({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''});
   const rset=(k:string,v:string)=>setReg(s=>({...s,[k]:v}));
   const nextAdmNo=(roster:any[])=>{ const yr=new Date().getFullYear(); const nums=(roster||[]).map((r:any)=>{ const m=String(r.admissionNo||'').match(/(\d+)\s*$/); return m?parseInt(m[1],10):0; }); const next=Math.max(0,...nums)+1; return `YARA/${yr}/${String(next).padStart(3,'0')}`; };
-  const registerStudent=(e:any)=>{ e.preventDefault(); if(!canRegister) return; if(!reg.name.trim()){ setMsg('Enter the student’s full name to register them.'); return; } let adm=''; let assignedClass=''; let slipEntry:any=null; mutate((d:any)=>{ adm=nextAdmNo(d.roster||[]); const classArm=assignClassArm(d.roster||[],reg.className); assignedClass=reg.className+classArm; const entry={id:uid('stu'),name:reg.name.trim(),username:adm,password:adm,role:'student',classes:[assignedClass],active:true,admissionNo:adm,photo:'/assets/default-student-photo.png'}; if(!(d.accounts||[]).some((a:any)=>a.username===adm)) d.accounts=[entry,...(d.accounts||[])];
-    d.roster=[...(d.roster||[]),{admissionNo:adm,name:reg.name.trim(),className:reg.className,classArm,gender:reg.gender,status:'Approved'}];
-    if(!(d.payments||[]).some((p:any)=>p.admissionNo===adm)){ d.payments=[...(d.payments||[]),{id:uid('p'),studentName:reg.name.trim(),admissionNo:adm,className:assignedClass,term:'First Term',session:'2026/2027',amountPaid:0,totalDue:0,status:'Unpaid',date:new Date().toISOString().slice(0,10),receiptNo:''}]; }
-    const ref='YARA-APP-'+(((d.enrollments||[]).length||0)+1001); slipEntry={reference:ref,childName:reg.name.trim(),gender:reg.gender,dob:reg.dob,classApplying:reg.className,classAssigned:assignedClass,parentName:reg.parent,phone:reg.phone,previousSchool:reg.previousSchool,status:'Approved',admissionNo:adm,submittedAt:new Date().toISOString()};
-    d.enrollments=[{id:uid('e'),...slipEntry},...(d.enrollments||[])]; });
-    setMsg(`Registered ${reg.name.trim()} in ${assignedClass} and added them to the Finance Desk.`); setSlip(slipEntry); setReg({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''}); setShowReg(false); };
+  const registerStudent=async(e:any)=>{ e.preventDefault(); if(!canRegister||busy) return; if(!reg.name.trim()){ setMsg('Enter the student’s full name to register them.'); return; } const roster=db.roster||[]; const adm=nextAdmNo(roster); const classArm=assignClassArm(roster,reg.className); const assignedClass=reg.className+classArm; setBusy(true);
+    try{ const profile=await createAccount({ name:reg.name.trim(), username:adm, password:adm, role:'student', admissionNo:adm });
+      let slipEntry:any=null;
+      mutate((d:any)=>{ const entry={id:profile.id,name:reg.name.trim(),username:adm,role:'student',classes:[assignedClass],active:true,admissionNo:adm,photo:'/assets/default-student-photo.png'}; if(!(d.accounts||[]).some((a:any)=>a.id===profile.id||a.username===adm)) d.accounts=[entry,...(d.accounts||[])];
+        d.roster=[...(d.roster||[]),{admissionNo:adm,name:reg.name.trim(),className:reg.className,classArm,gender:reg.gender,status:'Approved'}];
+        if(!(d.payments||[]).some((p:any)=>p.admissionNo===adm)){ d.payments=[...(d.payments||[]),{id:uid('p'),studentName:reg.name.trim(),admissionNo:adm,className:assignedClass,term:'First Term',session:'2026/2027',amountPaid:0,totalDue:0,status:'Unpaid',date:new Date().toISOString().slice(0,10),receiptNo:''}]; }
+        const ref='YARA-APP-'+(((d.enrollments||[]).length||0)+1001); slipEntry={reference:ref,childName:reg.name.trim(),gender:reg.gender,dob:reg.dob,classApplying:reg.className,classAssigned:assignedClass,parentName:reg.parent,phone:reg.phone,previousSchool:reg.previousSchool,status:'Approved',admissionNo:adm,submittedAt:new Date().toISOString()};
+        d.enrollments=[{id:uid('e'),...slipEntry},...(d.enrollments||[])]; });
+      setMsg(`Registered ${reg.name.trim()} in ${assignedClass} and added them to the Finance Desk. Sign-in username and initial password: ${adm}.`); setSlip(slipEntry); setReg({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''}); setShowReg(false);
+    }catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
+    finally{ setBusy(false); }
+  };
   const list=(db.enrollments||[]).filter((e:any)=>(filter==='All'||e.status===filter)&&(!q||(e.childName+' '+(e.reference||'')+' '+e.parentName+' '+e.classApplying).toLowerCase().includes(q.toLowerCase())));
   const registerList=(db.roster||[]).filter((r:any)=>{
     if(registerClass==='All') return true;
     return classMatchesStudent(r,registerClass);
   });
-  const setStatus=(id:string,status:string)=>{ let adm=''; let assignedClass=''; let slipEntry:any=null; mutate((d:any)=>{ const e=(d.enrollments||[]).find((x:any)=>x.id===id); if(!e)return; e.status=status; if(status==='Approved'){ let stu=(d.roster||[]).find((r:any)=>r.name.toLowerCase()===e.childName.toLowerCase()&&getBaseClassName(r.className||'')===getBaseClassName(e.classApplying)); if(!stu){ adm=nextAdmNo(d.roster||[]); const classArm=assignClassArm(d.roster||[],getBaseClassName(e.classApplying)); stu={admissionNo:adm,name:e.childName,className:getBaseClassName(e.classApplying),classArm,gender:e.gender,status:'Approved',photo:e.photo||undefined}; d.roster=[...(d.roster||[]),stu]; } else { adm=stu.admissionNo; stu.status='Approved'; if(!stu.classArm) stu.classArm=assignClassArm((d.roster||[]).filter((r:any)=>r.admissionNo!==stu.admissionNo),getBaseClassName(stu.className||e.classApplying)); if(e.photo&&!stu.photo) stu.photo=e.photo; } assignedClass=getClassLabel(stu); e.classAssigned=assignedClass; e.admissionNo=adm;
-      if(!(d.payments||[]).some((p:any)=>p.admissionNo===adm)){ d.payments=[...(d.payments||[]),{id:uid('p'),studentName:e.childName,admissionNo:adm,className:assignedClass,term:'First Term',session:'2026/2027',amountPaid:0,totalDue:0,status:'Unpaid',date:new Date().toISOString().slice(0,10),receiptNo:''}]; }
-      const account=(d.accounts||[]).find((a:any)=>a.admissionNo===adm); if(account){ account.classes=[assignedClass]; } else { d.accounts=[...(d.accounts||[]),{id:uid('stu'),name:e.childName,username:adm,password:adm,role:'student',classes:[assignedClass],active:true,admissionNo:adm,photo:e.photo||'/assets/default-student-photo.png'}]; }
-      slipEntry={...e};
-    } }); setSlip(slipEntry); setMsg(status==='Approved'?`Application approved, assigned to ${assignedClass}, and added to the Finance Desk. ${adm?'Admission number '+adm+' is now the student username and password. ':''}`:'Application marked '+status+'.'); };
+  const setStatus=async(id:string,status:string)=>{
+    const target=(db.enrollments||[]).find((x:any)=>x.id===id); if(!target) return;
+    if(status!=='Approved'){
+      mutate((d:any)=>{ const e=(d.enrollments||[]).find((x:any)=>x.id===id); if(e) e.status=status; });
+      setMsg('Application marked '+status+'.');
+      return;
+    }
+    if(busy) return;
+    const students=db.roster||[];
+    const existing=students.find((r:any)=>r.name.toLowerCase()===target.childName.toLowerCase()&&getBaseClassName(r.className||'')===getBaseClassName(target.classApplying));
+    const adm=existing?.admissionNo||nextAdmNo(students);
+    const classArm=existing?.classArm||assignClassArm(students,getBaseClassName(target.classApplying));
+    const needsAccount=!(db.accounts||[]).some((a:any)=>a.admissionNo===adm);
+    setBusy(true);
+    try{
+      let accountId='';
+      if(needsAccount){ const profile=await createAccount({ name:target.childName, username:adm, password:adm, role:'student', admissionNo:adm }); accountId=profile.id; }
+      let slipEntry:any=null;
+      mutate((d:any)=>{
+        const e=(d.enrollments||[]).find((x:any)=>x.id===id); if(!e) return;
+        e.status='Approved';
+        let stu=(d.roster||[]).find((r:any)=>r.admissionNo===adm);
+        if(!stu){ stu={admissionNo:adm,name:e.childName,className:getBaseClassName(e.classApplying),classArm,gender:e.gender,status:'Approved',photo:e.photo||undefined}; d.roster=[...(d.roster||[]),stu]; }
+        else { stu.status='Approved'; if(!stu.classArm) stu.classArm=assignClassArm((d.roster||[]).filter((r:any)=>r.admissionNo!==stu.admissionNo),getBaseClassName(stu.className||e.classApplying)); if(e.photo&&!stu.photo) stu.photo=e.photo; }
+        const assignedClass=getClassLabel(stu);
+        e.classAssigned=assignedClass; e.admissionNo=adm;
+        if(!(d.payments||[]).some((p:any)=>p.admissionNo===adm)){ d.payments=[...(d.payments||[]),{id:uid('p'),studentName:e.childName,admissionNo:adm,className:assignedClass,term:'First Term',session:'2026/2027',amountPaid:0,totalDue:0,status:'Unpaid',date:new Date().toISOString().slice(0,10),receiptNo:''}]; }
+        const account=(d.accounts||[]).find((a:any)=>a.admissionNo===adm);
+        if(account){ account.classes=[assignedClass]; }
+        else if(accountId){ d.accounts=[...(d.accounts||[]),{id:accountId,name:e.childName,username:adm,role:'student',classes:[assignedClass],active:true,admissionNo:adm,photo:e.photo||'/assets/default-student-photo.png'}]; }
+        slipEntry={...e};
+      });
+      setSlip(slipEntry);
+      setMsg(`Application approved, assigned to ${slipEntry?.classAssigned||getBaseClassName(target.classApplying)}, and added to the Finance Desk. ${needsAccount?`Admission number ${adm} is now the student username and password. `:''}`);
+    }catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
+    finally{ setBusy(false); }
+  };
   return <div className="animate-fadeUp">
     <ToolHeader icon={<UserPlus size={22}/>} title="Admissions Desk" desc="Review applications, register new students as approved students, and manage the student register. Admission numbers are generated automatically and used as each student’s username and password."/>
     {msg && <p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{msg}</p>}
     {canRegister && <div className="mt-5"><button onClick={()=>setShowReg(v=>!v)} className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-bold text-white"><Plus size={16}/> Register a new student</button>
     {showReg && <form onSubmit={registerStudent} className="animate-pop mt-4 rounded-lg border border-brand-600/25 bg-white p-5 shadow-sm sm:p-6">
       <h3 className="font-display text-xl font-semibold">Register Student as Approved</h3>
-      <p className="mt-1 text-sm text-slate-500">The admission number is generated automatically on registration and becomes the student’s <b>username and password</b> for Student Login.</p>
+      <p className="mt-1 text-sm text-slate-500">The admission number is generated automatically on registration and becomes the student’s <b>username and initial password</b> for Student Login.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <Field label="Student Full Name"><input value={reg.name} onChange={e=>rset('name',e.target.value)} placeholder="e.g. Maryam Abdullahi" className={inp}/></Field>
         <Field label="Gender"><select value={reg.gender} onChange={e=>rset('gender',e.target.value)} className={inp}><option>Male</option><option>Female</option></select></Field>
@@ -509,10 +726,10 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
         <Field label="Phone Number"><input value={reg.phone} onChange={e=>rset('phone',e.target.value)} placeholder="e.g. 08031234567" className={inp}/></Field>
         <div className="sm:col-span-3"><Field label="Previous School (if any)"><input value={reg.previousSchool} onChange={e=>rset('previousSchool',e.target.value)} placeholder="Name of previous school" className={inp}/></Field></div>
       </div>
-      <button className="mt-5 rounded-md bg-brand-600 px-5 py-3 font-bold text-white hover:bg-brand-700">Register as approved student</button>
+      <button disabled={busy} className="mt-5 rounded-md bg-brand-600 px-5 py-3 font-bold text-white hover:bg-brand-700 disabled:opacity-60">{busy?'Registering…':'Register as approved student'}</button>
     </form>}</div>}
     <div className="mt-5 flex flex-wrap items-center gap-2"><label className="relative min-w-[220px] flex-1 sm:max-w-xs"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search applications…" className={inp+' pl-9'}/></label>{['All','Pending','Approved','Rejected'].map(s=>(<button key={s} onClick={()=>setFilter(s)} className={`rounded-full px-4 py-2 text-sm font-bold ${filter===s?'bg-navy-900 text-white':'bg-white ring-1 ring-slate-300'}`}>{s} {s!=='All'&&`(${(db.enrollments||[]).filter((e:any)=>e.status===s).length})`}</button>))}</div>
-    <div className="mt-4 space-y-3">{list.map((e:any)=>(<div key={e.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-center gap-3">{e.photo?<img src={e.photo} alt={"Passport photo of "+e.childName} className="aspect-[4/5] w-12 shrink-0 rounded object-cover ring-1 ring-slate-200"/>:<span className="grid aspect-[4/5] w-12 shrink-0 place-items-center rounded bg-slate-100 text-center text-[9px] font-bold text-slate-400">NO PHOTO</span>}<div><p className="font-bold">{e.childName} <span className="font-normal text-slate-400">• {e.gender}</span></p><p className="text-sm capitalize text-slate-500">{e.classAssigned||e.classApplying} • {e.reference||''} • Submitted {new Date(e.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div></div><StatusPill status={e.status}/></div><dl className="mt-3 grid gap-2 text-sm sm:grid-cols-4"><Info2 k="Parent / Guardian" v={e.parentName}/><Info2 k="Phone" v={e.phone}/><Info2 k="Previous school" v={e.previousSchool||'—'}/><Info2 k="Home address" v={e.address||'—'}/></dl><div className="mt-4 flex flex-wrap gap-2">{e.status!=='Approved'&&<button onClick={()=>setStatus(e.id,'Approved')} className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white">Approve & add to register</button>}{e.status==='Approved'&&<button onClick={()=>setSlip(e)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold"><Printer size={15}/> Admission slip</button>}{e.status!=='Pending'&&<button onClick={()=>setStatus(e.id,'Pending')} className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold">Mark Pending</button>}{e.status!=='Rejected'&&<button onClick={()=>setStatus(e.id,'Rejected')} className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">Reject</button>}<button onClick={()=>mutate((d:any)=>{d.enrollments=d.enrollments.filter((x:any)=>x.id!==e.id);})} className="ml-auto text-red-500" aria-label="Delete application"><Trash2 size={17}/></button></div></div>))}{list.length===0&&<p className="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-slate-500">No applications in this view.</p>}</div>
+    <div className="mt-4 space-y-3">{list.map((e:any)=>(<div key={e.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-center gap-3">{e.photo?<img src={e.photo} alt={"Passport photo of "+e.childName} className="aspect-[4/5] w-12 shrink-0 rounded object-cover ring-1 ring-slate-200"/>:<span className="grid aspect-[4/5] w-12 shrink-0 place-items-center rounded bg-slate-100 text-center text-[9px] font-bold text-slate-400">NO PHOTO</span>}<div><p className="font-bold">{e.childName} <span className="font-normal text-slate-400">• {e.gender}</span></p><p className="text-sm capitalize text-slate-500">{e.classAssigned||e.classApplying} • {e.reference||''} • Submitted {new Date(e.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div></div><StatusPill status={e.status}/></div><dl className="mt-3 grid gap-2 text-sm sm:grid-cols-4"><Info2 k="Parent / Guardian" v={e.parentName}/><Info2 k="Phone" v={e.phone}/><Info2 k="Previous school" v={e.previousSchool||'—'}/><Info2 k="Home address" v={e.address||'—'}/></dl><div className="mt-4 flex flex-wrap gap-2">{e.status!=='Approved'&&<button onClick={()=>setStatus(e.id,'Approved')} disabled={busy} className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">Approve &amp; add to register</button>}{e.status==='Approved'&&<button onClick={()=>setSlip(e)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold"><Printer size={15}/> Admission slip</button>}{e.status!=='Pending'&&<button onClick={()=>setStatus(e.id,'Pending')} className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-bold">Mark Pending</button>}{e.status!=='Rejected'&&<button onClick={()=>setStatus(e.id,'Rejected')} className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">Reject</button>}<button onClick={()=>mutate((d:any)=>{d.enrollments=d.enrollments.filter((x:any)=>x.id!==e.id);})} className="ml-auto text-red-500" aria-label="Delete application"><Trash2 size={17}/></button></div></div>))}{list.length===0&&<p className="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-slate-500">No applications in this view.</p>}</div>
     <div className="mt-9 flex flex-wrap items-end justify-between gap-3">
       <h3 className="font-display text-2xl font-semibold">Student Register ({registerList.length}{registerClass==='All'?` of ${(db.roster||[]).length}`:''})</h3>
       <Field label="Filter by class">
@@ -612,7 +829,7 @@ function Finance({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
       </div>
       <div className="mt-3 flex flex-wrap gap-2 px-5 text-xs font-semibold text-slate-500"><span className="rounded-full bg-slate-100 px-3 py-1.5">{filtered.length} result(s)</span><span className="rounded-full bg-slate-100 px-3 py-1.5">Due: {fmt(filteredDue)}</span><span className="rounded-full bg-slate-100 px-3 py-1.5">Paid: {fmt(filteredPaid)}</span><span className="rounded-full bg-slate-100 px-3 py-1.5">Balance: {fmt(filteredDue-filteredPaid)}</span></div>
       <div className="overflow-x-auto scrollbar-thin px-2 pb-2 pt-3"><table className="w-full min-w-[760px] text-sm"><thead><tr className="bg-navy-900 text-left text-white">{['Student Name','Class','Admission No','Term / Session','Due','Paid','Balance','Status','Action'].map(h=><th key={h} className="px-3 py-2.5">{h}</th>)}</tr></thead><tbody>{filtered.map((p:any)=>(<tr key={p.id} className="border-b border-slate-100"><td className="px-3 py-3 font-semibold">{p.studentName}</td><td className="px-3 py-3">{p.className}</td><td className="px-3 py-3">{p.admissionNo}</td><td className="px-3 py-3">{p.term} — {p.session}</td><td className="px-3 py-3 font-bold">{fmt(p.totalDue)}</td><td className="px-3 py-3 font-bold">{fmt(p.amountPaid)}</td><td className="px-3 py-3 font-bold">{fmt((p.totalDue||0)-(p.amountPaid||0))}</td><td className="px-3 py-3"><StatusPill status={p.status}/></td><td className="px-3 py-3">{p.status==='Paid'?<span className="font-bold text-emerald-700">✓ Paid</span>:canUpdate?<button onClick={()=>{setPaying(p); setAmount(String((p.totalDue||0)-(p.amountPaid||0)));}} className="rounded-md border border-slate-300 px-3.5 py-2 text-[13px] font-bold hover:border-brand-600">Record Payment</button>:<span className="text-[13px] font-semibold text-slate-400">View only</span>}</td></tr>))}</tbody></table>{filtered.length===0&&<p className="py-8 text-center text-slate-500">No payment records match the selected filters.</p>}</div><p className="border-t border-amber-100 bg-amber-50 px-5 py-2.5 text-[13px] text-amber-800">Finance Officer records fees per student — filtered totals update automatically.</p></div>
-    <div className="mt-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"><h3 className="font-display text-xl font-semibold">Preview Receipts</h3>{(db.receipts||[]).length===0?<p className="mt-2 text-sm text-slate-500">No preview payment receipts yet.</p>:<div className="mt-2 divide-y divide-slate-100">{db.receipts.map((r:any)=>(<p key={r.id} className="py-2.5 text-sm"><b>{r.receiptNo}</b> • {r.studentName} • {fmt(r.amount)} • {r.date} <span className="text-slate-400">({r.method})</span></p>))}</div>}</div>
+    <div className="mt-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"><h3 className="font-display text-xl font-semibold">Payment Receipts</h3>{(db.receipts||[]).length===0?<p className="mt-2 text-sm text-slate-500">No payment receipts yet.</p>:<div className="mt-2 divide-y divide-slate-100">{db.receipts.map((r:any)=>(<p key={r.id} className="py-2.5 text-sm"><b>{r.receiptNo}</b> • {r.studentName} • {fmt(r.amount)} • {r.date} <span className="text-slate-400">({r.method})</span></p>))}</div>}</div>
     {printList && <div className="fixed inset-0 z-[75] overflow-auto bg-navy-950/70 p-3 sm:p-6" onClick={()=>setPrintList(false)}>
       <div className="mx-auto max-w-5xl">
         <div className="no-print mb-3 flex justify-end gap-2"><button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-md bg-gold-400 px-4 py-2.5 text-sm font-bold text-navy-900"><Printer size={16}/> Print list</button><button onClick={()=>setPrintList(false)} className="rounded-md bg-white px-4 py-2.5 text-sm font-bold"><X size={15} className="inline"/> Close</button></div>
@@ -695,23 +912,93 @@ function StaffSalaryPayments({db,user}:{db:any;user:SessionUser}){
     </div>,document.body)}
   </div>;
 }
-function defaultSalary(role:string){ return role==='admin'?250000:role==='teacher'?150000:180000; }
+function defaultSalary(role:string,salaryOnly=false){ return salaryOnly?0:role==='admin'?250000:role==='teacher'?150000:180000; }
 function SalaryVouchers({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const canUse=user.role==='admin'||user.role==='finance-officer';
-  const staff=(db.accounts||[]).filter((a:any)=>a.role!=='student'&&a.active!==false);
+  const accountStaff=(db.accounts||[]).filter((a:any)=>a.role!=='student'&&a.active!==false);
+  const salaryOnlyStaff=(db.salaryStaff||[]).filter((staffMember:any)=>staffMember.active!==false).map((staffMember:any)=>({...staffMember,role:staffMember.role||'Non-teaching Staff',salaryOnly:true}));
+  const staff=[...accountStaff,...salaryOnlyStaff];
   const [month,setMonth]=useState(11); const [year,setYear]=useState(2026); const [method,setMethod]=useState('Bank Transfer');
   const [amounts,setAmounts]=useState<Record<string,{gross:string;deduction:string}>>({});
   const [msg,setMsg]=useState(''); const [printing,setPrinting]=useState<any>(null); const [printAll,setPrintAll]=useState(false);
+  const [newStaffName,setNewStaffName]=useState(''); const [newStaffRole,setNewStaffRole]=useState('');
   const vouchers=(db.salaryVouchers||[]).filter((v:any)=>v.month===month&&v.year===year);
   const totGross=vouchers.reduce((a:number,v:any)=>a+(v.gross||0),0), totDed=vouchers.reduce((a:number,v:any)=>a+(v.deduction||0),0), totNet=vouchers.reduce((a:number,v:any)=>a+(v.net||0),0);
   const amtFor=(id:string,role:string)=>amounts[id]||{gross:'',deduction:''};
   const setAmt=(id:string,k:string,v:string)=>setAmounts(s=>({...s,[id]:{...(s[id]||{gross:'',deduction:''}),[k]:v}}));
-  const generate=()=>{ if(!canUse) return; let created=0,updated=0; mutate((d:any)=>{ if(!Array.isArray(d.salaryVouchers))d.salaryVouchers=[]; staff.forEach((stu:any)=>{ const a=amounts[stu.id]; const gross=Number(a?.gross!==''&&a?.gross!==undefined?a.gross:defaultSalary(stu.role))||0; const deduction=Math.min(gross,Number(a?.deduction)||0); const net=gross-deduction; const ex=d.salaryVouchers.find((v:any)=>v.staffId===stu.id&&v.month===month&&v.year===year); if(ex){ ex.gross=gross; ex.deduction=deduction; ex.net=net; ex.method=method; ex.preparedBy=user.name; updated++; } else { const seq=d.salaryVouchers.filter((v:any)=>v.month===month&&v.year===year).length+1; d.salaryVouchers=[{id:uid('sal'),voucherNo:`SAL-${year}-${String(month+1).padStart(2,'0')}-${String(seq).padStart(3,'0')}`,staffId:stu.id,staffName:stu.name,role:stu.role,month,year,gross,deduction,net,method,status:'Draft',preparedBy:user.name,createdAt:new Date().toISOString()},...d.salaryVouchers]; created++; } }); }); setMsg(`${created} voucher(s) created${updated?`, ${updated} updated`:''} for ${SALARY_MONTHS[month]} ${year} — for all ${staff.length} teachers and staff.`); };
+  const addSalaryStaff=(event:any)=>{
+    event.preventDefault();
+    if(!canUse) return;
+    const name=newStaffName.trim();
+    const role=newStaffRole.trim();
+    if(!name||!role){setMsg('Enter the non-teaching staff member’s name and role.');return;}
+    const normalizedName=name.toLowerCase();
+    if(staff.some((staffMember:any)=>String(staffMember.name||'').trim().toLowerCase()===normalizedName)){
+      setMsg('That staff member is already included in the salary list.');
+      return;
+    }
+    let duplicate=false;
+    const salaryStaffMember={id:uid('salary-staff'),name,role,active:true,createdAt:new Date().toISOString()};
+    mutate((draft:any)=>{
+      if((draft.accounts||[]).some((account:any)=>account.role!=='student'&&account.active!==false&&String(account.name||'').trim().toLowerCase()===normalizedName)){
+        duplicate=true;
+        return;
+      }
+      draft.salaryStaff=[salaryStaffMember,...(draft.salaryStaff||[])];
+    });
+    if(duplicate){setMsg('That staff member already has a staff account and appears in the salary list.');return;}
+    setNewStaffName('');
+    setNewStaffRole('');
+    setMsg(`${name} (${role}) added to the salary list. No portal account was created.`);
+  };
+  const removeSalaryStaff=(id:string)=>{
+    mutate((draft:any)=>{
+      const staffMember=(draft.salaryStaff||[]).find((item:any)=>item.id===id);
+      if(staffMember) staffMember.active=false;
+    });
+    setMsg('Staff member removed from future voucher runs. Existing vouchers are kept.');
+  };
+  const generate=()=>{
+    if(!canUse) return;
+    const missingSalary=staff.filter((staffMember:any)=>staffMember.salaryOnly&&!amounts[staffMember.id]?.gross?.trim());
+    if(missingSalary.length){
+      setMsg(`Enter a gross salary for ${missingSalary.map((staffMember:any)=>staffMember.name).join(', ')} before generating vouchers.`);
+      return;
+    }
+    let created=0,updated=0;
+    mutate((draft:any)=>{
+      if(!Array.isArray(draft.salaryVouchers)) draft.salaryVouchers=[];
+      staff.forEach((staffMember:any)=>{
+        const amount=amounts[staffMember.id];
+        const gross=Number(amount?.gross!==''&&amount?.gross!==undefined?amount.gross:defaultSalary(staffMember.role,staffMember.salaryOnly))||0;
+        const deduction=Math.min(gross,Number(amount?.deduction)||0);
+        const net=gross-deduction;
+        const existing=draft.salaryVouchers.find((voucher:any)=>voucher.staffId===staffMember.id&&voucher.month===month&&voucher.year===year);
+        if(existing){
+          existing.gross=gross;
+          existing.deduction=deduction;
+          existing.net=net;
+          existing.method=method;
+          existing.preparedBy=user.name;
+          updated++;
+        }else{
+          const sequence=draft.salaryVouchers.filter((voucher:any)=>voucher.month===month&&voucher.year===year).length+1;
+          draft.salaryVouchers=[{id:uid('sal'),voucherNo:`SAL-${year}-${String(month+1).padStart(2,'0')}-${String(sequence).padStart(3,'0')}`,staffId:staffMember.id,staffName:staffMember.name,role:staffMember.role,month,year,gross,deduction,net,method,status:'Draft',preparedBy:user.name,createdAt:new Date().toISOString()},...draft.salaryVouchers];
+          created++;
+        }
+      });
+    });
+    setMsg(`${created} voucher(s) created${updated?`, ${updated} updated`:''} for ${SALARY_MONTHS[month]} ${year} — for all ${staff.length} teachers and staff.`);
+  };
   const setStatus=(id:string,status:string)=>mutate((d:any)=>{ const v=(d.salaryVouchers||[]).find((x:any)=>x.id===id); if(v)v.status=status; });
   if(!canUse) return <div className="rounded-lg border border-slate-200 bg-white p-6 text-slate-600 shadow-sm">Salary vouchers can be made only by Finance Officers and Administrators.</div>;
   return <div className="animate-fadeUp">
     <ToolHeader icon={<Banknote size={22}/>} title="Monthly Salary Vouchers" desc="Finance Officers and Administrators only — make monthly salary payment vouchers for all teachers and staff, then print each voucher."/>
     {msg && <p className="mt-4 flex items-center gap-2 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700"><Check size={16}/>{msg}</p>}
+    <form onSubmit={addSalaryStaff} className="mt-5 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="grid min-w-[240px] flex-1 gap-3 sm:grid-cols-2"><Field label="Non-teaching staff name"><input value={newStaffName} onChange={event=>setNewStaffName(event.target.value)} placeholder="Staff member’s full name" className={inp}/></Field><Field label="Role / Job title"><input value={newStaffRole} onChange={event=>setNewStaffRole(event.target.value)} placeholder="e.g. Cleaner, Security" className={inp}/></Field></div>
+      <button className="inline-flex items-center gap-2 rounded-md bg-brand-600 px-4 py-2.5 text-sm font-bold text-white"><Plus size={16}/> Add to salary list</button>
+    </form>
     <div className="mt-5 grid gap-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-4">
       <Field label="Month"><select value={month} onChange={e=>setMonth(Number(e.target.value))} className={inp}>{SALARY_MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></Field>
       <Field label="Year"><select value={year} onChange={e=>setYear(Number(e.target.value))} className={inp}>{[2025,2026,2027,2028].map(y=><option key={y}>{y}</option>)}</select></Field>
@@ -719,10 +1006,10 @@ function SalaryVouchers({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
       <div className="flex items-end"><button onClick={generate} className="w-full rounded-md bg-navy-900 px-4 py-2.5 font-bold text-white">Generate vouchers for all staff</button></div>
     </div>
     <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="px-5 pt-4"><h3 className="font-display text-xl font-semibold">Teachers &amp; Staff — {SALARY_MONTHS[month]} {year}</h3><p className="text-sm text-slate-500">Enter a gross salary and any deductions (defaults shown), then generate vouchers above. Net pay is calculated automatically.</p></div>
-      <div className="overflow-x-auto scrollbar-thin px-2 pb-2 pt-3"><table className="w-full min-w-[720px] text-sm"><thead><tr className="bg-navy-900 text-left text-white"><th className="px-3 py-2.5">Staff Name</th><th className="px-3 py-2.5">Role</th><th className="px-3 py-2.5">Gross Salary (₦)</th><th className="px-3 py-2.5">Deductions (₦)</th><th className="px-3 py-2.5">Net Payable (₦)</th></tr></thead><tbody>
-      {staff.map((s:any)=>{ const a=amtFor(s.id,s.role); const gross=Number(a.gross!==''?a.gross:defaultSalary(s.role))||0; const ded=Number(a.deduction)||0; return <tr key={s.id} className="border-b border-slate-100"><td className="px-3 py-2.5 font-semibold">{s.name}</td><td className="px-3 py-2.5 capitalize">{ROLE_META[s.role as keyof typeof ROLE_META]?.label||s.role}</td><td className="px-3 py-2.5"><input type="number" min="0" value={a.gross} onChange={e=>setAmt(s.id,'gross',e.target.value)} placeholder={defaultSalary(s.role).toLocaleString()} className="w-36 rounded-md border border-slate-300 px-2.5 py-1.5" aria-label={`${s.name} gross salary`}/></td><td className="px-3 py-2.5"><input type="number" min="0" value={a.deduction} onChange={e=>setAmt(s.id,'deduction',e.target.value)} placeholder="0" className="w-32 rounded-md border border-slate-300 px-2.5 py-1.5" aria-label={`${s.name} deductions`}/></td><td className="px-3 py-2.5 font-bold">{fmt(Math.max(0,gross-Math.min(gross,ded)))}</td></tr>; })}
-      {staff.length===0 && <tr><td colSpan={5} className="px-3 py-8 text-center text-slate-500">No teacher/staff accounts found. Create staff accounts in Administration first.</td></tr>}
+      <div className="px-5 pt-4"><h3 className="font-display text-xl font-semibold">Teachers &amp; Staff — {SALARY_MONTHS[month]} {year}</h3><p className="text-sm text-slate-500">Enter a gross salary and any deductions, then generate vouchers above. Set the salary for each salary-only non-teaching staff member; no portal account or default salary is assumed.</p></div>
+      <div className="overflow-x-auto scrollbar-thin px-2 pb-2 pt-3"><table className="w-full min-w-[840px] text-sm"><thead><tr className="bg-navy-900 text-left text-white"><th className="px-3 py-2.5">Staff Name</th><th className="px-3 py-2.5">Role</th><th className="px-3 py-2.5">Gross Salary (₦)</th><th className="px-3 py-2.5">Deductions (₦)</th><th className="px-3 py-2.5">Net Payable (₦)</th><th className="px-3 py-2.5">Action</th></tr></thead><tbody>
+      {staff.map((s:any)=>{ const a=amtFor(s.id,s.role); const gross=Number(a.gross!==''?a.gross:defaultSalary(s.role,s.salaryOnly))||0; const ded=Number(a.deduction)||0; return <tr key={s.id} className="border-b border-slate-100"><td className="px-3 py-2.5 font-semibold">{s.name}</td><td className="px-3 py-2.5">{s.salaryOnly?s.role:ROLE_META[s.role as keyof typeof ROLE_META]?.label||s.role}</td><td className="px-3 py-2.5"><input type="number" min="0" value={a.gross} onChange={e=>setAmt(s.id,'gross',e.target.value)} placeholder={defaultSalary(s.role,s.salaryOnly)?defaultSalary(s.role,s.salaryOnly).toLocaleString():'Enter amount'} className="w-36 rounded-md border border-slate-300 px-2.5 py-1.5" aria-label={`${s.name} gross salary`}/></td><td className="px-3 py-2.5"><input type="number" min="0" value={a.deduction} onChange={e=>setAmt(s.id,'deduction',e.target.value)} placeholder="0" className="w-32 rounded-md border border-slate-300 px-2.5 py-1.5" aria-label={`${s.name} deductions`}/></td><td className="px-3 py-2.5 font-bold">{fmt(Math.max(0,gross-Math.min(gross,ded)))}</td><td className="px-3 py-2.5">{s.salaryOnly&&<button onClick={()=>removeSalaryStaff(s.id)} className="rounded-md border border-red-200 px-2.5 py-1.5 text-xs font-bold text-red-700">Remove</button>}</td></tr>; })}
+      {staff.length===0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No teacher/staff accounts or salary-only staff have been added.</td></tr>}
       </tbody></table></div>
     </div>
     <div className="mt-4 grid gap-3 sm:grid-cols-4"><Stat label="Vouchers this month" v={String(vouchers.length)}/><Stat label="Total gross" v={fmt(totGross)}/><Stat label="Total deductions" v={fmt(totDed)}/><Stat label="Net payable" v={fmt(totNet)}/></div>
@@ -876,24 +1163,25 @@ function Signatures({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
     <div className="mt-3 flex h-24 items-center justify-center rounded-lg bg-slate-50 px-4">{(temp||current)?<img src={temp||current} alt={title+' signature'} className="max-h-20 object-contain"/>:<span className="font-hand text-3xl text-navy-800">{fallback}</span>}</div>
     <p className="mt-2 text-sm text-slate-500">{current?'Signature file saved — it will appear on newly released reports.':'No signature file'}</p>
     <label className="mt-4 block"><span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-slate-500">{title} Signature File</span><input type="file" accept="image/*" disabled={!can} onChange={e=>{const f=e.target.files?.[0]; if(f)read(f,setTemp);}} className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-navy-900 file:px-3 file:py-1.5 file:text-sm file:font-bold file:text-white disabled:opacity-50"/></label>
-    {!can && <p className="mt-2 text-xs font-semibold text-amber-700">Your role cannot set this signature in this preview.</p>}
+    {!can && <p className="mt-2 text-xs font-semibold text-amber-700">Your role cannot set this signature.</p>}
     <div className="mt-4 flex gap-2"><button disabled={!can||!temp} onClick={onSave} className="inline-flex items-center gap-1.5 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40"><Upload size={15}/> Save {title} Signature</button>{current&&<button onClick={onClear} className="rounded-md border border-red-200 px-3.5 py-2.5 text-sm font-bold text-red-600">Clear</button>}</div>
   </div>);
   return <div className="animate-fadeUp">
     <ToolHeader icon={<PenLine size={22}/>} title="Report Signatures" desc="Keep the Exam Officer and Principal sign-offs separate."/>
     {msg && <p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{msg}</p>}
-    <p className="mt-4 max-w-3xl text-sm leading-relaxed text-slate-600">Only use a sample signature you are authorised to use in this browser. Exam Officer verification captures that signature; Administrator release captures the Principal signature. Previously released reports keep their original sign-offs.</p>
+    <p className="mt-4 max-w-3xl text-sm leading-relaxed text-slate-600">Only upload a signature you are authorised to use. Exam Officer verification captures that signature; Administrator release captures the Principal signature. Previously released reports keep their original sign-offs.</p>
     <div className="mt-5 grid gap-4 md:grid-cols-2">
       <Card title="Principal" current={db.signatures?.principal||''} temp={principal} setTemp={setPrincipal} can={canPrincipal} onSave={()=>save('principal')} onClear={()=>clear('principal')} fallback="Principal, YARA"/>
-      <Card title="Exam Officer" current={db.signatures?.examOfficer||''} temp={exam} setTemp={setExam} can={canExam} onSave={()=>save('exam')} onClear={()=>clear('exam')} fallback="Demo Exam Officer"/>
+      <Card title="Exam Officer" current={db.signatures?.examOfficer||''} temp={exam} setTemp={setExam} can={canExam} onSave={()=>save('exam')} onClear={()=>clear('exam')} fallback="Exam Officer"/>
     </div>
-    <p className="mt-3 text-sm text-slate-500">Save only if the signature owner has authorised its use for this preview.</p>
+    <p className="mt-3 text-sm text-slate-500">Save only if the signature owner has authorised its use.</p>
   </div>;
 }
 
 function Administration({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const [tab,setTab]=useState<'accounts'|'settings'>('accounts'); const [msg,setMsg]=useState('');
-  const [f,setF]=useState({name:'',role:'teacher',username:'',password:'demo123',classes:[] as string[],subjects:[] as string[]});
+  const [busy,setBusy]=useState(false);
+  const [f,setF]=useState({name:'',role:'teacher',username:'',password:'',classes:[] as string[],subjects:[] as string[]});
   const [editingId,setEditingId]=useState<string|null>(null);
   const [accountQuery,setAccountQuery]=useState('');
   const [accountType,setAccountType]=useState('All');
@@ -904,9 +1192,53 @@ function Administration({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const availableSubjects=useMemo(()=>[...new Set(f.classes.flatMap(c=>sectionFor(c).subjects))],[f.classes]);
   const toggleClass=(c:string)=>setF(s=>{ const classes=s.classes.includes(c)?s.classes.filter(x=>x!==c):[...s.classes,c]; const subjects=[...new Set(classes.flatMap(cls=>sectionFor(cls).subjects))]; return {...s,classes,subjects:s.subjects.filter(subject=>subjects.includes(subject))}; });
   const toggleSubject=(subject:string)=>setF(s=>({...s,subjects:s.subjects.includes(subject)?s.subjects.filter(x=>x!==subject):[...s.subjects,subject]}));
-  const emptyAccount=()=>({name:'',role:'teacher',username:'',password:'demo123',classes:[] as string[],subjects:[] as string[]});
-  const create=(e:any)=>{ e.preventDefault(); if(!f.name.trim()||!f.username.trim()){setMsg('Add a staff name and username.'); return;} if(f.role==='teacher'&&(!f.classes.length||!f.subjects.length)){setMsg('Assign at least one class and one subject to the teacher.'); return;} let duplicate=false; mutate((d:any)=>{ if(editingId){ const a=(d.accounts||[]).find((x:any)=>x.id===editingId); if(a){a.name=f.name; a.role=f.role; a.username=f.username; a.password=f.password||a.password; a.classes=f.classes; if(f.role==='teacher')a.subjects=f.subjects; else delete a.subjects;} } else { if((d.accounts||[]).some((x:any)=>x.username.toLowerCase()===f.username.toLowerCase())){ duplicate=true; return; } const {subjects,...accountFields}=f; const account={id:uid('s'),...accountFields,...(f.role==='teacher'?{subjects}:{}),active:true}; d.accounts=[...(d.accounts||[]),account]; } }); if(duplicate){setMsg('That username is already in use.'); return;} setMsg(editingId?'Account updated.':'Staff account created — they can sign in with the username and password you set.'); setEditingId(null); setF(emptyAccount()); };
-  const edit=(a:any)=>{ setEditingId(a.id); setF({name:a.name,role:a.role,username:a.username,password:a.password,classes:a.classes||[],subjects:a.subjects||[]}); window.scrollTo({top:0,behavior:'smooth'}); };
+  const emptyAccount=()=>({name:'',role:'teacher',username:'',password:'',classes:[] as string[],subjects:[] as string[]});
+  const create=async(e:any)=>{
+    e.preventDefault(); if(busy) return;
+    if(!f.name.trim()||!f.username.trim()){setMsg('Add a staff name and username.'); return;}
+    if(f.role==='teacher'&&(!f.classes.length||!f.subjects.length)){setMsg('Assign at least one class and one subject to the teacher.'); return;}
+    if(!editingId){
+      if(!f.password.trim()){setMsg('Set a password for the staff account.'); return;}
+      if(f.password.length<6){setMsg('Choose a password with at least 6 characters.'); return;}
+    }
+    setBusy(true);
+    try{
+      if(editingId){
+        const profile=await updateAccount({ id:editingId, name:f.name.trim(), username:f.username.trim(), role:f.role as any });
+        mutate((d:any)=>{ const a=(d.accounts||[]).find((x:any)=>x.id===editingId); if(a){ a.name=profile.name; a.role=profile.role; a.username=profile.username; a.classes=f.classes; if(f.role==='teacher') a.subjects=f.subjects; else delete a.subjects; } });
+        if(user.id===editingId){ setF({...emptyAccount(),name:profile.name,role:profile.role,username:profile.username,classes:f.classes,subjects:f.role==='teacher'?f.subjects:[]}); }
+        setMsg('Account updated.');
+      } else {
+        const profile=await createAccount({ name:f.name.trim(), username:f.username.trim(), password:f.password, role:f.role as any });
+        const subjects=f.subjects;
+        const account={id:profile.id,name:profile.name,username:profile.username,role:profile.role,classes:f.classes,...(f.role==='teacher'?{subjects}:{}),active:true};
+        mutate((d:any)=>{ d.accounts=[account,...(d.accounts||[]).filter((x:any)=>x.id!==profile.id)]; });
+        setMsg('Staff account created — they can sign in with the username and password you set.');
+      }
+      setEditingId(null); setF(emptyAccount());
+    }catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
+    finally{ setBusy(false); }
+  };
+  const edit=(a:any)=>{ setEditingId(a.id); setF({name:a.name,role:a.role,username:a.username,password:'',classes:a.classes||[],subjects:a.subjects||[]}); window.scrollTo({top:0,behavior:'smooth'}); };
+  const resetStudentPassword=async(a:any)=>{
+    if(busy) return;
+    const resetTo=a.admissionNo||a.username;
+    setBusy(true);
+    try{ await setAccountPassword(a.id, resetTo); setMsg(`Password reset for ${a.name}. Ask the student to sign in with username ${resetTo} and password ${resetTo}, then change their password.`); }
+    catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
+    finally{ setBusy(false); }
+  };
+  const toggleActive=async(a:any)=>{
+    if(busy) return;
+    const nextActive=a.active===false;
+    setBusy(true);
+    try{
+      await setAccountActive(a.id, nextActive);
+      mutate((d:any)=>{ const x=(d.accounts||[]).find((y:any)=>y.id===a.id); if(x) x.active=nextActive; });
+      setMsg(nextActive?`${a.name}’s account has been enabled.`:`${a.name}’s account has been disabled — they can no longer sign in.`);
+    }catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
+    finally{ setBusy(false); }
+  };
   const saveSettings=(e:any)=>{ e.preventDefault(); const noticeTitle=settings.noticeTitle.trim(); const noticeMessage=settings.noticeMessage.trim(); if(Boolean(noticeTitle)!==Boolean(noticeMessage)){setMsg('Enter both the alert title and message, or clear both to remove the alert.'); return;} const socialLinks=['facebook','instagram','tiktok','youtube','whatsapp'] as const; for(const key of socialLinks){ const value=settings[key].trim(); if(!value) continue; try{ const url=new URL(value); if(url.protocol!=='https:'&&url.protocol!=='http:') throw new Error(); }catch{ setMsg(`Enter a valid http:// or https:// URL for ${key.charAt(0).toUpperCase()+key.slice(1)}, or leave it blank.`); return; } } mutate((d:any)=>{ d.settings={...settings,noticeTitle,noticeMessage}; }); setMsg(noticeTitle?'Website settings and social media links saved; the alert is posted.':'Website settings and social media links saved; the public alert was removed.'); };
   const filteredAccounts=useMemo(()=>{
     const query=accountQuery.trim().toLowerCase();
@@ -927,7 +1259,7 @@ function Administration({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
     });
   },[db.accounts,accountQuery,accountType,roleFilter,statusFilter,accountSort]);
   return <div className="animate-fadeUp">
-    <ToolHeader icon={<Settings size={22}/>} title="Administration" desc="Manage preview accounts, class assignments and public website details."/>
+    <ToolHeader icon={<Settings size={22}/>} title="Administration" desc="Manage portal accounts, class assignments and public website details."/>
     {msg && <p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{msg}</p>}
     <div className="mt-5 flex gap-2">{(['accounts','settings'] as const).map(t=>(<button key={t} onClick={()=>setTab(t)} className={`rounded-full px-4 py-2 text-sm font-bold capitalize ${tab===t?'bg-navy-900 text-white':'bg-white ring-1 ring-slate-300'}`}>{t==='accounts'?'Accounts':'Website Settings'}</button>))}</div>
     {tab==='accounts' ? <>
@@ -935,11 +1267,10 @@ function Administration({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
         <Field label="Staff Name"><input value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder="Full name" className={inp}/></Field>
         <Field label="Role"><select value={f.role} onChange={e=>setF({...f,role:e.target.value})} className={inp}>{Object.entries(ROLE_META).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field>
         <Field label="Username"><input value={f.username} onChange={e=>setF({...f,username:e.target.value})} placeholder="e.g. teacher" className={inp}/></Field>
-        <Field label="Demo Password"><input value={f.password} onChange={e=>setF({...f,password:e.target.value})} className={inp}/></Field>
+        {editingId ? <Field label="Password"><p className="rounded-md bg-slate-50 px-3 py-2.5 text-sm text-slate-500">Passwords are not shown. Use Reset Password to give a student a new password.</p></Field> : <Field label="Password"><input type="password" value={f.password} onChange={e=>setF({...f,password:e.target.value})} placeholder="At least 6 characters" className={inp} autoComplete="new-password"/></Field>}
       </div><p className="mb-1.5 mt-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Assigned Classes</p><div className="flex flex-wrap gap-1.5">{CLASSES.map(c=>(<button type="button" key={c} onClick={()=>toggleClass(c)} className={`rounded-full px-3 py-1.5 text-[13px] font-bold ${f.classes.includes(c)?'bg-brand-600 text-white':'bg-slate-100 text-slate-600 hover:bg-brand-100'}`}>{c}</button>))}</div>
       {f.role==='teacher'&&<div className="mt-5"><p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-slate-500">Subjects this teacher can access</p>{availableSubjects.length? <div className="flex flex-wrap gap-1.5">{availableSubjects.map(subject=><button type="button" key={subject} onClick={()=>toggleSubject(subject)} className={`rounded-full px-3 py-1.5 text-[13px] font-bold ${f.subjects.includes(subject)?'bg-brand-600 text-white':'bg-slate-100 text-slate-600 hover:bg-brand-100'}`}>{subject}</button>)}</div>:<p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-500">Select assigned class(es) to choose this teacher’s subjects.</p>}<p className="mt-2 text-xs text-slate-500">The teacher will only be able to enter marks for selected subjects in their assigned classes.</p></div>}
-      <div className="mt-5 flex gap-2"><button className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white">{editingId?'Save changes':'Create Staff Account'}</button>{editingId&&<button type="button" onClick={()=>{setEditingId(null); setF(emptyAccount());}} className="rounded-md border border-slate-300 px-4 py-3 font-bold">Cancel edit</button>}</div></form>
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-5 py-4"><div><p className="font-bold">Reset preview data</p><p className="text-sm text-slate-500">Restore all sample records, accounts and settings to their starting values.</p></div><button type="button" onClick={()=>{ if(window.confirm('Reset all sample data in this browser?')){ try{localStorage.removeItem('yara_portal_db_v2'); localStorage.removeItem('yara_session_v2');}catch{} window.location.hash='#portal/staff-login?role=admin'; window.location.reload(); } }} className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">Reset sample data</button></div>
+      <div className="mt-5 flex gap-2"><button disabled={busy} className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white disabled:opacity-60">{busy?'Saving…':editingId?'Save changes':'Create Staff Account'}</button>{editingId&&<button type="button" onClick={()=>{setEditingId(null); setF(emptyAccount());}} className="rounded-md border border-slate-300 px-4 py-3 font-bold">Cancel edit</button>}</div></form>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-display text-2xl font-semibold">Accounts ({filteredAccounts.length})</h3>
         <span className="text-sm text-slate-500">{db.accounts?.length||0} total accounts</span>
@@ -951,7 +1282,7 @@ function Administration({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
         <Field label="Status"><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className={inp}><option>All</option><option>Active</option><option>Disabled</option></select></Field>
         <Field label="Sort by"><select value={accountSort} onChange={e=>setAccountSort(e.target.value)} className={inp}><option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="username">Username A–Z</option><option value="role">Role A–Z</option><option value="role-desc">Role Z–A</option><option value="status">Active first</option></select></Field>
       </div>
-      <div className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-sm">{filteredAccounts.map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"><div className="flex items-center gap-2.5"><Avatar name={a.name} photo={a.photo} size={34} role={a.role}/><div><p className="font-bold">{a.name}</p><p className="text-sm text-slate-500">{ROLE_META[a.role as keyof typeof ROLE_META]?.label||a.role} / {a.username}{a.classes?.length?` • Classes: ${a.classes.join(', ')}`:''}{a.role==='teacher'&&a.subjects?.length?` • Subjects: ${a.subjects.join(', ')}`:''}{a.admissionNo?` • ${a.admissionNo}`:''}</p></div></div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${a.active===false?'bg-red-50 text-red-700 ring-red-200':'bg-emerald-50 text-emerald-700 ring-emerald-200'}`}>{a.active===false?'Disabled':'Active'}</span><button onClick={()=>edit(a)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-bold">Edit</button>{a.role==='student' && <button onClick={()=>{ const resetTo=a.admissionNo||a.username; mutate((d:any)=>{ const x=(d.accounts||[]).find((y:any)=>y.id===a.id); if(x) x.password=resetTo; }); setMsg(`Password reset for ${a.name}. Ask the student to sign in with username ${resetTo} and password ${resetTo}, then change their password.`); }} className="rounded-md border border-brand-600/40 bg-brand-50 px-3 py-1.5 text-sm font-bold text-brand-700 hover:bg-brand-100">Reset Password</button>}{a.id!==user.id&&<button onClick={()=>mutate((d:any)=>{const x=(d.accounts||[]).find((y:any)=>y.id===a.id); if(x)x.active=x.active===false?true:false;})} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-bold">{a.active===false?'Enable':'Disable'}</button>}</div></div>))}{filteredAccounts.length===0&&<p className="px-5 py-10 text-center text-slate-500">No accounts match the selected search and filters.</p>}</div>
+      <div className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-sm">{filteredAccounts.map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"><div className="flex items-center gap-2.5"><Avatar name={a.name} photo={a.photo} size={34} role={a.role}/><div><p className="font-bold">{a.name}</p><p className="text-sm text-slate-500">{ROLE_META[a.role as keyof typeof ROLE_META]?.label||a.role} / {a.username}{a.classes?.length?` • Classes: ${a.classes.join(', ')}`:''}{a.role==='teacher'&&a.subjects?.length?` • Subjects: ${a.subjects.join(', ')}`:''}{a.admissionNo?` • ${a.admissionNo}`:''}</p></div></div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${a.active===false?'bg-red-50 text-red-700 ring-red-200':'bg-emerald-50 text-emerald-700 ring-emerald-200'}`}>{a.active===false?'Disabled':'Active'}</span><button onClick={()=>edit(a)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-bold">Edit</button>{a.role==='student' && <button disabled={busy} onClick={()=>resetStudentPassword(a)} className="rounded-md border border-brand-600/40 bg-brand-50 px-3 py-1.5 text-sm font-bold text-brand-700 hover:bg-brand-100 disabled:opacity-60">Reset Password</button>}{a.id!==user.id&&<button disabled={busy} onClick={()=>toggleActive(a)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-bold disabled:opacity-60">{a.active===false?'Enable':'Disable'}</button>}</div></div>))}{filteredAccounts.length===0&&<p className="px-5 py-10 text-center text-slate-500">No accounts match the selected search and filters.</p>}</div>
     </> : <form onSubmit={saveSettings} className="mt-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <h3 className="font-display text-xl font-semibold">Public website details</h3>
       <p className="mt-1 text-sm text-slate-500">These appear in the top bar, contact section and footer of the public site.</p>

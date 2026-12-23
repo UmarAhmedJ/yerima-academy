@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GraduationCap, Wallet, FileText, ArrowRight, ArrowLeft, Check, X, Clock, Printer, Receipt, KeyRound, AlertCircle } from 'lucide-react';
 import { fmt, uid, type SessionUser } from '../lib/store';
+import { changeOwnPassword } from '../lib/auth';
 import { ToolHeader, inp, Field, StatusPill } from './Portal';
 import ReportCard from './ReportCard';
 import ProfilePhoto from './ProfilePhoto';
@@ -11,26 +12,26 @@ function currentTool(){ const h=window.location.hash; if(h.includes('profile-pho
 export default function StudentTools({db,mutate,user,navigate}:{db:any;mutate:(fn:(d:any)=>any)=>void;user:SessionUser;navigate:(h:string)=>void}){
   const tool=currentTool();
   if(tool==='fees') return <Fees db={db} user={user}/>;
-  if(tool==='change-password') return <ChangePassword db={db} mutate={mutate} user={user}/>;
+  if(tool==='change-password') return <ChangePassword user={user}/>;
   if(tool==='profile-photo') return <ProfilePhoto db={db} mutate={mutate} user={user}/>;
   return <MyResults db={db} user={user}/>; 
 }
 
-function ChangePassword({db,mutate,user}:{db:any;mutate:(fn:(d:any)=>any)=>void;user:SessionUser}){
-  const [cur,setCur]=useState(''); const [next,setNext]=useState(''); const [confirm,setConfirm]=useState(''); const [err,setErr]=useState(''); const [done,setDone]=useState(false);
-  const submit=(e:any)=>{ e.preventDefault(); setErr(''); setDone(false); const account=(db.accounts||[]).find((a:any)=>a.id===user.id); if(!account){ setErr('Your account could not be found. Please sign out and sign in again.'); return; } if(cur!==account.password){ setErr('Current password is incorrect. If you have forgotten it, ask the Administrator to reset it for you.'); return; } if(next.length<4){ setErr('Your new password must be at least 4 characters long.'); return; } if(next!==confirm){ setErr('New password and confirmation do not match.'); return; } if(next===cur){ setErr('Please choose a new password that is different from your current password.'); return; } mutate((d:any)=>{ const a=(d.accounts||[]).find((x:any)=>x.id===user.id); if(a) a.password=next; }); setDone(true); setCur(''); setNext(''); setConfirm(''); };
+function ChangePassword({user}:{user:SessionUser}){
+  const [cur,setCur]=useState(''); const [next,setNext]=useState(''); const [confirm,setConfirm]=useState(''); const [err,setErr]=useState(''); const [done,setDone]=useState(false); const [busy,setBusy]=useState(false);
+  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; setErr(''); setDone(false); if(!cur){ setErr('Enter your current password.'); return; } if(next.length<6){ setErr('Your new password must be at least 6 characters long.'); return; } if(next!==confirm){ setErr('New password and confirmation do not match.'); return; } if(next===cur){ setErr('Please choose a new password that is different from your current password.'); return; } setBusy(true); try{ await changeOwnPassword(user.username,cur,next); setDone(true); setCur(''); setNext(''); setConfirm(''); }catch(e:any){ setErr(e instanceof Error?e.message:String(e)); }finally{ setBusy(false); } };
   return <div className="animate-fadeUp">
     <ToolHeader icon={<KeyRound size={22}/>} title="Change Password" desc="Change the password you use to sign in to the Student portal. Your username stays the same."/>
     <form onSubmit={submit} className="mt-6 max-w-lg rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="rounded-md bg-slate-50 px-4 py-3 text-sm"><p><span className="text-slate-400">Signed in as</span> <b>{user.name}</b></p><p className="mt-0.5"><span className="text-slate-400">Username</span> <b className="font-mono">{user.username}</b>{user.admissionNo?<> • <span className="text-slate-400">Admission No.</span> <b className="font-mono">{user.admissionNo}</b></>:null}</p></div>
       <div className="mt-5 space-y-4">
         <Field label="Current Password"><input type="password" value={cur} onChange={e=>setCur(e.target.value)} placeholder="Enter your current password" className={inp} autoComplete="current-password"/></Field>
-        <Field label="New Password"><input type="password" value={next} onChange={e=>setNext(e.target.value)} placeholder="At least 4 characters" className={inp} autoComplete="new-password"/></Field>
+        <Field label="New Password"><input type="password" value={next} onChange={e=>setNext(e.target.value)} placeholder="At least 6 characters" className={inp} autoComplete="new-password"/></Field>
         <Field label="Confirm New Password"><input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="Repeat the new password" className={inp} autoComplete="new-password"/></Field>
       </div>
       {err && <p className="mt-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0"/>{err}</p>}
       {done && <p className="mt-4 flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800"><Check size={16} className="mt-0.5 shrink-0"/>Password changed successfully. Use your new password the next time you sign in — your username is unchanged.</p>}
-      <button className="mt-5 rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700">Change password</button>
+      <button disabled={busy} className="mt-5 rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700 disabled:opacity-60">{busy?'Changing…':'Change password'}</button>
       <p className="mt-3 text-sm text-slate-500">Forgotten your password? Ask the school Administrator to reset it for you.</p>
     </form>
   </div>;

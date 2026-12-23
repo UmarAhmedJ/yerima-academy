@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, UserPlus, Search, LogIn, LogOut, GraduationCap, Wallet, Banknote, FileText, ClipboardCheck, CalendarDays, PenLine, Settings, Table, LayoutGrid, Check, Copy, ShieldAlert, AlertCircle, Sparkles, KeyRound, Camera, MessageSquare, Trash2, Printer } from 'lucide-react';
-import { CLASSES, ROLE_META, TOOL_HASH, fmt, uid, toSession, type Role, type SessionUser } from '../lib/store';
+import { CLASSES, ROLE_META, TOOL_HASH, fmt, uid, type Role, type SessionUser, type SyncState } from '../lib/store';
+import { bootstrapAdmin, sessionFromProfile, signInWithUsername, signOutAuth } from '../lib/auth';
 import { Avatar } from './ProfilePhoto';
 import StudentTools from './StudentTools';
 import StaffTools from './StaffTools';
@@ -11,11 +12,14 @@ const ROLES: Role[] = ['admin','finance-officer','exam-officer','admission-offic
 
 export type PortalRoute = { kind:'home'|'enroll'|'app-status'|'login-chooser'|'login'|'dashboard'|'tool'|'restricted'; role?:Role; tool?:string; presetClass?:string };
 
-export default function Portal({ route, db, mutate, user, login, logout, navigate, goSite }:{ route:PortalRoute; db:any; mutate:(fn:(d:any)=>any)=>void; user:SessionUser|null; login:(u:SessionUser)=>void; logout:()=>void; navigate:(h:string)=>void; goSite:(id?:string)=>void }){
-  if(route.kind==='login-chooser') return <LoginChooser navigate={navigate} goSite={goSite}/>;
-  if(route.kind==='login' && route.role) return <RoleLogin role={route.role} db={db} login={(u)=>{login(u); navigate('#portal/staff-dashboard');}} navigate={navigate} goSite={goSite}/>;
+export default function Portal({ route, db, mutate, user, login, logout, navigate, goSite, sync }:{ route:PortalRoute; db:any; mutate:(fn:(d:any)=>any)=>void; user:SessionUser|null; login:(u:SessionUser)=>void; logout:()=>void; navigate:(h:string)=>void; goSite:(id?:string)=>void; sync:SyncState }){
+  if(route.kind==='login-chooser' || route.kind==='login'){
+    if(!(db.accounts||[]).length) return <FirstAdminSetup mutate={mutate} goSite={goSite} onCreated={(u)=>{login(u); navigate('#portal/staff-dashboard');}}/>;
+    if(route.kind==='login' && route.role) return <RoleLogin role={route.role} db={db} login={(u)=>{login(u); navigate('#portal/staff-dashboard');}} navigate={navigate} goSite={goSite}/>;
+    return <LoginChooser navigate={navigate} goSite={goSite}/>;
+  }
   // tools requiring auth handled by App route resolution, but guard here too
-  const shellProps={ db, mutate, user: user as SessionUser, logout, navigate, goSite };
+  const shellProps={ db, mutate, user: user as SessionUser, logout, navigate, goSite, sync };
   if(route.kind==='tool' && user){
     return (
       <StaffShell {...shellProps} tool={route.tool!}>
@@ -42,9 +46,13 @@ function TopBar({user,logout,navigate,goSite,crumb}:{user:SessionUser|null;logou
     </div>
   </div>;
 }
-function PreviewBanner(){ return <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900"><AlertCircle size={16} className="mt-0.5 shrink-0"/><span><b>Browser-only preview.</b> Use sample records and signatures. No money is transferred or data shared across users’ devices.</span></div>; }
+function PreviewBanner({sync}:{sync:SyncState}){
+  if(sync.status==='synced') return <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-900"><Check size={16} className="mt-0.5 shrink-0"/><span><b>Connected to Supabase.</b> Changes are saved to the school database{sync.lastSyncedAt?` — last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}`:''}.</span></div>;
+  if(sync.status==='error') return <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900"><AlertCircle size={16} className="mt-0.5 shrink-0"/><span><b>Saved on this device only.</b> The school database is unavailable right now, so changes stay in this browser{sync.error?` (${sync.error})`:''}.</span></div>;
+  return <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-600"><Sparkles size={16} className="mt-0.5 shrink-0"/><span>Connecting to the school database…</span></div>;
+}
 
-export function PublicShell({children,active,navigate,goSite,user,logout}:{children:any;active:string;navigate:(h:string)=>void;goSite:(id?:string)=>void;user:SessionUser|null;logout:()=>void}){
+export function PublicShell({children,active,navigate,goSite,user,logout,sync}:{children:any;active:string;navigate:(h:string)=>void;goSite:(id?:string)=>void;user:SessionUser|null;logout:()=>void;sync:SyncState}){
   const item=(id:string,label:string,icon:any,hash:string)=>(<button onClick={()=>navigate(hash)} className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm font-semibold transition ${active===id?'bg-white/10 text-white shadow-[inset_3px_0_0_#e3c878]':'text-white/75 hover:bg-white/5 hover:text-white'}`}>{icon} {label}</button>);
   return <div className="min-h-screen bg-[#f7f7f2] font-sans text-navy-900">
     <TopBar user={user} logout={logout} navigate={navigate} goSite={goSite} crumb="School Portal"/>
@@ -54,12 +62,12 @@ export function PublicShell({children,active,navigate,goSite,user,logout}:{child
         <div className="mt-3 flex gap-1 md:grid md:gap-1">{item('apply','Apply for Admission',<UserPlus size={17}/>,'#portal/enroll')}{item('status','Application Status',<Search size={17}/>,'#portal/application-status')}{item('home','Role Logins',<LogIn size={17}/>,'#portal/staff-login')}</div>
         <p className="mt-auto hidden px-3 pt-10 text-xs text-white/40 md:block">YARA / Academic Management</p>
       </aside>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-6"><PreviewBanner/><div className="mt-5">{children}</div></main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-6"><PreviewBanner sync={sync}/><div className="mt-5">{children}</div></main>
     </div>
   </div>;
 }
 
-export function StaffShell({children,tool,navigate,goSite,user,logout,db,mutate}:{children:any;tool:string;navigate:(h:string)=>void;goSite:(id?:string)=>void;user:SessionUser;logout:()=>void;db:any;mutate:any}){
+export function StaffShell({children,tool,navigate,goSite,user,logout,db,mutate,sync}:{children:any;tool:string;navigate:(h:string)=>void;goSite:(id?:string)=>void;user:SessionUser;logout:()=>void;db:any;mutate:any;sync:SyncState}){
   const tools=ROLE_META[user.role].tools;
   const myPhoto=(db.accounts||[]).find((a:any)=>a.id===user.id)?.photo as string|undefined;
   const unreadMsgs=user.role!=='student'?(db.messages||[]).filter((m:any)=>((m.to==='all-staff'&&m.fromId!==user.id)||(m.to==='all-teachers'&&user.role==='teacher')||m.to===user.id)&&!(m.readBy||[]).includes(user.id)).length:0;
@@ -80,7 +88,7 @@ export function StaffShell({children,tool,navigate,goSite,user,logout,db,mutate}
         </div>
         <p className="mt-auto hidden px-3 pt-10 text-xs text-white/40 md:block">YARA / Academic Management</p>
       </aside>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-6"><PreviewBanner/><div className="mt-5">{children}</div></main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-6"><PreviewBanner sync={sync}/><div className="mt-5">{children}</div></main>
     </div>
   </div>;
 }
@@ -92,7 +100,7 @@ function PublicPortalHome({navigate}:{navigate:(h:string)=>void}){
   <h2 className="mt-8 font-display text-2xl font-semibold">Quick access</h2>
   <div className="mt-4 grid gap-3 sm:grid-cols-2">
     <QuickAccess icon={<GraduationCap size={20}/>} title="My Results" desc="View and print your released report cards." onClick={()=>navigate('#portal/results')}/>
-    <QuickAccess icon={<UserPlus size={20}/>} title="Apply for Admission" desc="Start a sample admission application." onClick={()=>navigate('#portal/enroll')}/>
+    <QuickAccess icon={<UserPlus size={20}/>} title="Apply for Admission" desc="Begin a new admission application." onClick={()=>navigate('#portal/enroll')}/>
     <QuickAccess icon={<Search size={20}/>} title="Application Status" desc="Check a saved application using its reference." onClick={()=>navigate('#portal/application-status')}/>
     <QuickAccess icon={<LogIn size={20}/>} title="Role Logins" desc="Choose the workspace for your school role." onClick={()=>navigate('#portal/staff-login')}/>
   </div></div>;
@@ -104,7 +112,7 @@ function DashboardHome({db,user,navigate}:{db:any;user:SessionUser;navigate:(h:s
   const stats = useMemo(()=>[
     {label:'Students on register', value:(db.roster||[]).length},
     {label:'Pending applications', value:(db.enrollments||[]).filter((e:any)=>e.status==='Pending').length},
-    {label:'Fees collected (sample)', value:'₦'+(db.payments||[]).reduce((a:number,p:any)=>a+(p.amountPaid||0),0).toLocaleString()},
+    {label:'Fees collected', value:'₦'+(db.payments||[]).reduce((a:number,p:any)=>a+(p.amountPaid||0),0).toLocaleString()},
     {label:'Published assessments', value:(db.assessments||[]).filter((a:any)=>a.status==='Published').length},
   ],[db]);
   return <div className="animate-fadeUp">
@@ -143,15 +151,28 @@ function LoginChooser({navigate,goSite}:{navigate:(h:string)=>void;goSite:(id?:s
     <div className="mt-6 divide-y divide-slate-100 border-y border-slate-100">
       {ROLES.map(r=>(<button key={r} onClick={()=>navigate(`#portal/staff-login?role=${r}`)} className="group flex w-full items-center justify-between py-3.5 text-left"><span className="font-bold text-navy-900">{ROLE_META[r].label} Login</span><ArrowRight size={17} className="text-slate-400 transition group-hover:translate-x-1 group-hover:text-brand-600"/></button>))}
     </div>
-    <div className="mt-5 space-y-2 text-[13px] leading-relaxed text-slate-500"><p>Preview only. Use sample credentials and records.</p><p>Every demo account uses the password <b className="text-navy-900">demo123</b> — or use “Try … Demo” on the next screen to sign in instantly.</p></div>
+  </>}/>;
+}
+function FirstAdminSetup({mutate,goSite,onCreated}:{mutate:(fn:(d:any)=>any)=>void;goSite:(id?:string)=>void;onCreated:(u:SessionUser)=>void}){
+  const [name,setName]=useState(''); const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [confirm,setConfirm]=useState(''); const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
+  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; setErr(''); const n=name.trim(); const u=username.trim(); if(!n||!u){ setErr('Enter the administrator’s full name and a username.'); return; } if(password.length<6){ setErr('Choose a password with at least 6 characters.'); return; } if(password!==confirm){ setErr('The passwords do not match.'); return; } setBusy(true); try{ const profile=await bootstrapAdmin(n,u,password); const signedIn=await signInWithUsername(u,password); const account={id:profile.id,name:profile.name,username:profile.username,role:'admin' as const,classes:[] as string[],active:true}; mutate((d:any)=>{ d.accounts=[account,...(d.accounts||[]).filter((a:any)=>a.id!==profile.id)]; }); onCreated(sessionFromProfile(signedIn,account)); }catch(e:any){ setErr(e instanceof Error?e.message:String(e)); }finally{ setBusy(false); } };
+  return <LoginShell goSite={goSite} right={<>
+    <button onClick={()=>goSite('home')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15}/> Back to Website</button>
+    <p className="eyebrow mt-8 text-brand-600">School Portal</p><h1 className="mt-3 font-display text-4xl font-semibold">Set up your administrator account</h1><p className="mt-2 text-slate-600">No accounts exist yet. Create the school Administrator account first — you can add teacher, finance and other staff accounts from Administration afterwards.</p>
+    <form onSubmit={submit} className="mt-7 space-y-4">
+      <Field label="Full Name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Mallam Yerima Ahmadu" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoFocus autoComplete="name"/></Field>
+      <Field label="Username"><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="Choose an administrator username" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoComplete="username"/></Field>
+      <Field label="Password"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoComplete="new-password"/></Field>
+      <Field label="Confirm Password"><input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="Repeat the password" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoComplete="new-password"/></Field>
+      {err && <p className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0"/>{err}</p>}
+      <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-md bg-navy-900 py-3.5 font-bold text-white hover:bg-navy-700 disabled:opacity-60">{busy?'Creating account…':'Create Administrator Account'} <ArrowRight size={17}/></button>
+    </form>
   </>}/>;
 }
 function RoleLogin({role,db,login,navigate,goSite}:{role:Role;db:any;login:(u:SessionUser)=>void;navigate:(h:string)=>void;goSite:(id?:string)=>void}){
   const meta=ROLE_META[role];
-  const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [err,setErr]=useState('');
-  const demo=(db.accounts as any[]).find(a=>a.role===role && a.active!==false);
-  const tryDemo=()=>{ if(demo) login(toSession(demo)); };
-  const submit=(e:any)=>{ e.preventDefault(); setErr(''); const acc=(db.accounts as any[]).find(a=>a.username.toLowerCase()===username.trim().toLowerCase()); if(!acc || acc.role!==role){ setErr('No '+meta.label.toLowerCase()+' account matches that username. Check the role or try the demo.'); return; } if(acc.active===false){ setErr('This account has been disabled by the Administrator.'); return; } if(acc.password!==password){ setErr('Incorrect password. Demo password is demo123.'); return; } login(toSession(acc)); };
+  const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
+  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; setErr(''); const u=username.trim(); if(!u||!password){ setErr('Enter your username and password.'); return; } setBusy(true); try{ const profile=await signInWithUsername(u,password); if(profile.role!==role){ await signOutAuth(); setErr('That username belongs to a '+ROLE_META[profile.role].label+' account, not '+meta.label+'. Check the role and try again.'); return; } const acc=(db.accounts||[]).find((a:any)=>a.id===profile.id); login(sessionFromProfile(profile,acc)); }catch(e:any){ setErr(e instanceof Error?e.message:String(e)); }finally{ setBusy(false); } };
   return <LoginShell goSite={goSite} right={<>
     <button onClick={()=>goSite('home')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15}/> Back to Website</button>
     <p className="eyebrow mt-8 text-brand-600">School Portal</p><h1 className="mt-3 font-display text-4xl font-semibold">{meta.label} Login</h1><p className="mt-2 text-slate-600">{meta.desc}</p>
@@ -159,12 +180,9 @@ function RoleLogin({role,db,login,navigate,goSite}:{role:Role;db:any;login:(u:Se
       <Field label="Username"><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="Enter your username" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoFocus autoComplete="username"/></Field>
       <Field label="Password"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password" className="w-full rounded-md border border-slate-300 px-3.5 py-3 text-[15px]" autoComplete="current-password"/></Field>
       {err && <p className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0"/>{err}</p>}
-      <button className="flex w-full items-center justify-center gap-2 rounded-md bg-navy-900 py-3.5 font-bold text-white hover:bg-navy-700">Sign In <ArrowRight size={17}/></button>
+      <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-md bg-navy-900 py-3.5 font-bold text-white hover:bg-navy-700 disabled:opacity-60">{busy?'Signing in…':'Sign In'} <ArrowRight size={17}/></button>
     </form>
-    {demo && <button onClick={tryDemo} className="mt-4 border-b-2 border-brand-600 pb-0.5 font-bold text-navy-900 hover:text-brand-700">Try {meta.short} Demo</button>}
-    {demo && <p className="mt-3 rounded-md bg-brand-50 px-3.5 py-2.5 text-[13px] text-slate-600">Demo sign-in: <b>{demo.username}</b> / <b>demo123</b> — {demo.name}</p>}
     <button onClick={()=>navigate('#portal/staff-login')} className="mt-4 block text-sm font-semibold text-slate-500 hover:text-navy-900">Choose another role</button>
-    <p className="mt-6 border-t border-slate-100 pt-4 text-[13px] text-slate-400">Preview only. Use sample credentials and records.</p>
   </>}/>;
 }
 
@@ -173,7 +191,6 @@ function EnrollForm({db,mutate,presetClass,navigate}:{db:any;mutate:(fn:(d:any)=
   const [err,setErr]=useState(''); const [saved,setSaved]=useState<any>(null); const [photo,setPhoto]=useState('');
   const onPhoto=(file:File|null|undefined)=>{ if(!file) return; const r=new FileReader(); r.onload=()=>setPhoto(String(r.result)); r.readAsDataURL(file); };
   const set=(k:string,v:string)=>setF(s=>({...s,[k]:v}));
-  const fillSample=()=>{ setF({childName:'Fatima Abdullahi',gender:'Female',dob:'2017-05-14',classApplying:presetClass||'Primary 1',previousSchool:'Little Angels Nursery, Jalingo',parentName:'Mallama Aisha Abdullahi',phone:'08031234567',email:'',address:'Sabon Gari, Jalingo'}); try{ fetch('/assets/original/students.webp').then(r=>r.blob()).then(b=>{ const rd=new FileReader(); rd.onload=()=>setPhoto(String(rd.result)); rd.readAsDataURL(b); }).catch(()=>{}); }catch{} };
   const submit=(e:any)=>{ e.preventDefault(); if(!f.childName.trim()||!f.parentName.trim()||!f.phone.trim()){ setErr('Please add the child’s full name, parent/guardian name and phone number.'); return; } if(f.phone.replace(/\D/g,'').length<7){ setErr('Please enter a valid phone number the school office can reach you on.'); return; } if(!photo){ setErr('Please upload the child’s passport photo — a passport photo is required to apply for admission.'); return; }
     const n=((db.enrollments||[]).length||0)+1001; const reference='YARA-APP-'+n; const entry={id:uid('e'),reference,...f,photo,status:'Pending',submittedAt:new Date().toISOString()};
     mutate((d:any)=>{ d.enrollments=[entry,...(d.enrollments||[])]; }); setSaved(entry); };
@@ -186,9 +203,9 @@ function EnrollForm({db,mutate,presetClass,navigate}:{db:any;mutate:(fn:(d:any)=
     <div className="mt-6 flex flex-wrap justify-center gap-3"><button onClick={()=>navigate('#portal/application-status?ref='+saved.reference)} className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white">Check application status</button><button onClick={()=>{setSaved(null); setPhoto(''); setF({childName:'',gender:'Male',dob:'',classApplying:'Pre Nursery',previousSchool:'',parentName:'',phone:'',email:'',address:''});}} className="rounded-md border border-slate-300 px-5 py-3 font-bold">New application</button></div>
   </div>;
   return <div className="animate-fadeUp">
-    <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-700 ring-1 ring-brand-600/10"><UserPlus size={21}/></span><div><h1 className="font-display text-3xl font-semibold sm:text-4xl">New Student Enrollment</h1><p className="text-slate-600">Preview an admission application with sample details.</p></div></div>
+    <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-700 ring-1 ring-brand-600/10"><UserPlus size={21}/></span><div><h1 className="font-display text-3xl font-semibold sm:text-4xl">New Student Enrollment</h1><p className="text-slate-600">Complete the form below to apply for admission.</p></div></div>
     <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-      <div className="flex items-center justify-between gap-3"><h2 className="font-display text-xl font-semibold">Child’s Information</h2><button type="button" onClick={fillSample} className="inline-flex items-center gap-1.5 text-sm font-bold text-brand-700 hover:underline"><Sparkles size={15}/> Fill with sample details</button></div>
+      <h2 className="font-display text-xl font-semibold">Child’s Information</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="Child’s Full Name"><input value={f.childName} onChange={e=>set('childName',e.target.value)} placeholder="e.g. Fatima Abdullahi" className={inp}/></Field>
         <Field label="Gender"><select value={f.gender} onChange={e=>set('gender',e.target.value)} className={inp}><option>Male</option><option>Female</option></select></Field>
@@ -211,7 +228,7 @@ function EnrollForm({db,mutate,presetClass,navigate}:{db:any;mutate:(fn:(d:any)=
         <Field label="Home Address"><input value={f.address} onChange={e=>set('address',e.target.value)} placeholder="Address in Jalingo / Taraba" className={inp}/></Field>
       </div>
       {err && <p className="mt-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0"/>{err}</p>}
-      <div className="mt-6 flex flex-wrap items-center gap-4"><button className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700">Save sample application</button><span className="text-sm text-slate-500">Saved in this browser only.</span></div>
+      <div className="mt-6 flex flex-wrap items-center gap-4"><button className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700">Submit application</button><span className="text-sm text-slate-500">The school office will review your application.</span></div>
     </form>
   </div>;
 }
@@ -222,13 +239,12 @@ function AppStatus({db,navigate}:{db:any;navigate:(h:string)=>void}){
   const steps=['Submitted','Under review','Confirmed by school office'];
   const stepIdx=result?.status==='Approved'?2:result?.status==='Rejected'?1:1;
   return <div className="animate-fadeUp">
-    <h1 className="font-display text-3xl font-semibold sm:text-4xl">Check Application Status</h1><p className="mt-2 text-slate-600">Use the reference shown when your sample application was saved.</p>
+    <h1 className="font-display text-3xl font-semibold sm:text-4xl">Check Application Status</h1><p className="mt-2 text-slate-600">Use the reference shown when your application was saved.</p>
     <form onSubmit={e=>{e.preventDefault(); lookup(ref);}} className="mt-6 max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <Field label="Application Reference"><input value={ref} onChange={e=>setRef(e.target.value.toUpperCase())} placeholder="e.g. YARA-APP-1001" className={inp+' font-mono uppercase'}/></Field>
       <button className="mt-4 rounded-md bg-navy-900 px-5 py-3 font-bold text-white">Check status</button>
-      <p className="mt-3 text-sm text-slate-500">Demo references: <button type="button" className="font-bold text-brand-700 underline" onClick={()=>{setRef('YARA-APP-1001'); lookup('YARA-APP-1001');}}>YARA-APP-1001</button> (pending) • <button type="button" className="font-bold text-brand-700 underline" onClick={()=>{setRef('YARA-APP-1002'); lookup('YARA-APP-1002');}}>YARA-APP-1002</button> (approved)</p>
     </form>
-    {searched && !result && <p className="mt-5 max-w-xl rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">No application with that reference was found in this browser. Check the reference and try again, or start a <button className="font-bold underline" onClick={()=>navigate('#portal/enroll')}>new application</button>.</p>}
+    {searched && !result && <p className="mt-5 max-w-xl rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">No application with that reference was found. Check the reference and try again, or start a <button className="font-bold underline" onClick={()=>navigate('#portal/enroll')}>new application</button>.</p>}
     {result && <div className="mt-5 max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold">{result.childName}</h2><p className="text-sm text-slate-500">{result.classApplying} • {result.gender} • Submitted {new Date(result.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div><StatusPill status={result.status}/></div>
       <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2"><Info k="Reference" v={result.reference}/><Info k="Parent / Guardian" v={result.parentName}/><Info k="Phone" v={result.phone}/><Info k="Previous school" v={result.previousSchool||'—'}/></dl>

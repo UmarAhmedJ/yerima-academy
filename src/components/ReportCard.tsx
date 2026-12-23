@@ -77,7 +77,10 @@ function amount(value:number){
   return `₦${Number(value||0).toLocaleString('en-NG',{maximumFractionDigits:0})}`;
 }
 
-export default function ReportCard({ result, signatures, studentPhoto, onClose }: { result:any; signatures:any; studentPhoto?:string; onClose:()=>void }){
+type ReportPageProps={result:any;signatures:any;studentPhoto?:string};
+type ReportResult={id?:string;admissionNo?:string};
+
+function ReportPage({result,signatures,studentPhoto}:ReportPageProps){
   if(!result) return null;
   const recorded=result.subjects||[];
   const subjects=reportSubjects(result.className||'',recorded);
@@ -94,19 +97,7 @@ export default function ReportCard({ result, signatures, studentPhoto, onClose }
   const position=result.position||'—';
   const examSignature=signatures?.examOfficer;
   const principalSignature=signatures?.principal;
-
-  return createPortal(
-    <div className="fixed inset-0 z-[90] overflow-y-auto bg-navy-950/70 backdrop-blur-sm p-3 sm:p-6" onClick={onClose}>
-      <div className="mx-auto max-w-4xl animate-pop">
-        <div className="no-print mb-3 flex items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-sm text-white/80"><ShieldCheck size={16}/> Official term report — print or save as PDF from your browser.</p>
-          <div className="flex gap-2">
-            <button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-navy-900 hover:bg-gold-300"><Printer size={16}/> Print report</button>
-            <button onClick={onClose} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-900"><X size={16}/> Close</button>
-          </div>
-        </div>
-
-        <div id="print-report" className="yara-report" onClick={event=>event.stopPropagation()}>
+  return <div className="yara-report">
           <div className="yara-report__top-border"/>
           <div className="yara-report__page">
             <header className="yara-report__school-header">
@@ -191,10 +182,36 @@ export default function ReportCard({ result, signatures, studentPhoto, onClose }
               <div>{principalSignature&&<img src={principalSignature} alt="Principal signature"/>}<span>Principal</span></div>
             </footer>
           </div>
+        </div>;
+}
+
+function ReportPrintDialog({results,signatures,studentPhotos,onClose}:{results:ReportResult[];signatures:any;studentPhotos?:Record<string,string>;onClose:()=>void}){
+  if(!results.length) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[90] overflow-y-auto bg-navy-950/70 backdrop-blur-sm p-3 sm:p-6" onClick={onClose}>
+      <div className="mx-auto max-w-4xl animate-pop">
+        <div className="no-print mb-3 flex items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm text-white/80"><ShieldCheck size={16}/> Official term report{results.length===1?'':'s'} — print or save as PDF from your browser.</p>
+          <div className="flex gap-2">
+            <button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-navy-900 hover:bg-gold-300"><Printer size={16}/> Print {results.length===1?'report':`${results.length} reports`}</button>
+            <button onClick={onClose} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-900"><X size={16}/> Close</button>
+          </div>
+        </div>
+
+        <div id="print-report" className="bulk-report-print" onClick={event=>event.stopPropagation()}>
+          {results.map((result,index)=><ReportPage key={result.id||`${result.admissionNo||'report'}-${index}`} result={result} signatures={signatures} studentPhoto={result.admissionNo?studentPhotos?.[result.admissionNo]:undefined}/>)}
         </div>
       </div>
     </div>, document.body
   );
+}
+
+export default function ReportCard({result,signatures,studentPhoto,onClose}:{result:any;signatures:any;studentPhoto?:string;onClose:()=>void}){
+  return <ReportPrintDialog results={result?[result]:[]} signatures={signatures} studentPhotos={studentPhoto&&result?.admissionNo?{[result.admissionNo]:studentPhoto}:undefined} onClose={onClose}/>;
+}
+
+export function BulkReportCards({results,signatures,studentPhotos,onClose}:{results:ReportResult[];signatures:any;studentPhotos:Record<string,string>;onClose:()=>void}){
+  return <ReportPrintDialog results={results} signatures={signatures} studentPhotos={studentPhotos} onClose={onClose}/>;
 }
 
 function Meta({label,value,className}:{label:string;value:any;className:string}){
