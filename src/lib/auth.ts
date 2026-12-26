@@ -149,6 +149,11 @@ export async function setAccountActive(id: string, active: boolean): Promise<voi
   if (error) throw new Error(friendly(error.message));
 }
 
+export async function setOwnPhoto(photo: string): Promise<void> {
+  const { error } = await supabase.rpc('set_own_photo', { p_photo: photo || null });
+  if (error) throw new Error(friendly(error.message));
+}
+
 export async function changeOwnPassword(username: string, currentPassword: string, newPassword: string): Promise<void> {
   const { error } = await supabase.auth.signInWithPassword({ email: loginEmail(username), password: currentPassword });
   if (error) throw new Error('Current password is incorrect. If you have forgotten it, ask the Administrator to reset it for you.');

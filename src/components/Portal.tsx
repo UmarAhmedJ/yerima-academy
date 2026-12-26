@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, UserPlus, Search, LogIn, LogOut, GraduationCap, Wallet, Banknote, FileText, ClipboardCheck, CalendarDays, PenLine, Settings, Table, LayoutGrid, Check, Copy, ShieldAlert, AlertCircle, Sparkles, KeyRound, Camera, MessageSquare, Trash2, Printer } from 'lucide-react';
 import { CLASSES, ROLE_META, TOOL_HASH, fmt, uid, type Role, type SessionUser, type SyncState } from '../lib/store';
 import { bootstrapAdmin, getSetupState, sessionFromProfile, signInWithUsername, signOutAuth } from '../lib/auth';
+import { fetchApplicationStatus, isMissingRpcError, submitEnrollmentApplication } from '../lib/sync';
 import { Avatar } from './ProfilePhoto';
 import StudentTools from './StudentTools';
 import StaffTools from './StaffTools';
@@ -201,11 +202,24 @@ function RoleLogin({role,db,login,navigate,goSite}:{role:Role;db:any;login:(u:Se
 function EnrollForm({db,mutate,presetClass,navigate}:{db:any;mutate:(fn:(d:any)=>any)=>void;presetClass?:string;navigate:(h:string)=>void}){
   const [f,setF]=useState({childName:'',gender:'Male',dob:'',classApplying:presetClass||'Pre Nursery',previousSchool:'',parentName:'',phone:'',email:'',address:''});
   const [err,setErr]=useState(''); const [saved,setSaved]=useState<any>(null); const [photo,setPhoto]=useState('');
+  const [busy,setBusy]=useState(false);
   const onPhoto=(file:File|null|undefined)=>{ if(!file) return; const r=new FileReader(); r.onload=()=>setPhoto(String(r.result)); r.readAsDataURL(file); };
   const set=(k:string,v:string)=>setF(s=>({...s,[k]:v}));
-  const submit=(e:any)=>{ e.preventDefault(); if(!f.childName.trim()||!f.parentName.trim()||!f.phone.trim()){ setErr('Please add the child’s full name, parent/guardian name and phone number.'); return; } if(f.phone.replace(/\D/g,'').length<7){ setErr('Please enter a valid phone number the school office can reach you on.'); return; } if(!photo){ setErr('Please upload the child’s passport photo — a passport photo is required to apply for admission.'); return; }
-    const n=((db.enrollments||[]).length||0)+1001; const reference='YARA-APP-'+n; const entry={id:uid('e'),reference,...f,photo,status:'Pending',submittedAt:new Date().toISOString()};
-    mutate((d:any)=>{ d.enrollments=[entry,...(d.enrollments||[])]; }); setSaved(entry); };
+  const submit=async(e:any)=>{ e.preventDefault(); if(busy) return; if(!f.childName.trim()||!f.parentName.trim()||!f.phone.trim()){ setErr('Please add the child’s full name, parent/guardian name and phone number.'); return; } if(f.phone.replace(/\D/g,'').length<7){ setErr('Please enter a valid phone number the school office can reach you on.'); return; } if(!photo){ setErr('Please upload the child’s passport photo — a passport photo is required to apply for admission.'); return; }
+    setErr(''); setBusy(true);
+    try{
+      const entry=await submitEnrollmentApplication({...f,photo});
+      setSaved(entry);
+    }catch(e:any){
+      if(isMissingRpcError(e)){
+        // Lockdown migration not applied yet: fall back to the legacy client-side write.
+        const n=((db.enrollments||[]).length||0)+1001; const reference='YARA-APP-'+n; const entry={id:uid('e'),reference,...f,photo,status:'Pending',submittedAt:new Date().toISOString()};
+        mutate((d:any)=>{ d.enrollments=[entry,...(d.enrollments||[])]; }); setSaved(entry);
+      } else {
+        setErr(e instanceof Error && e.message ? e.message : 'Could not submit your application right now. Please try again.');
+      }
+    }finally{ setBusy(false); }
+  };
   if(saved) return <div className="mx-auto max-w-xl animate-fadeUp rounded-xl border border-brand-600/25 bg-white p-6 text-center shadow-sm sm:p-8">
     <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-brand-100 text-brand-700"><Check size={26}/></span>
     <h1 className="mt-4 font-display text-3xl font-semibold">Application saved</h1>
@@ -240,21 +254,25 @@ function EnrollForm({db,mutate,presetClass,navigate}:{db:any;mutate:(fn:(d:any)=
         <Field label="Home Address"><input value={f.address} onChange={e=>set('address',e.target.value)} placeholder="Address in Jalingo / Taraba" className={inp}/></Field>
       </div>
       {err && <p className="mt-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0"/>{err}</p>}
-      <div className="mt-6 flex flex-wrap items-center gap-4"><button className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700">Submit application</button><span className="text-sm text-slate-500">The school office will review your application.</span></div>
+      <div className="mt-6 flex flex-wrap items-center gap-4"><button disabled={busy} className="rounded-md bg-navy-900 px-5 py-3 font-bold text-white hover:bg-navy-700 disabled:opacity-60">{busy?'Submitting application…':'Submit application'}</button><span className="text-sm text-slate-500">The school office will review your application.</span></div>
     </form>
   </div>;
 }
 function AppStatus({db,navigate}:{db:any;navigate:(h:string)=>void}){
   const initial=typeof window!=='undefined' ? new URLSearchParams(window.location.hash.split('?')[1]||'').get('ref')||'' : '';
-  const [ref,setRef]=useState(initial); const [result,setResult]=useState<any>(null); const [searched,setSearched]=useState(false); const [printSlip,setPrintSlip]=useState(false);
-  const lookup=(value:string)=>{ const q=value.trim().toUpperCase(); const found=(db.enrollments||[]).find((e:any)=>(e.reference||'').toUpperCase()===q); setResult(found||null); setSearched(true); };
+  const [ref,setRef]=useState(initial); const [result,setResult]=useState<any>(null); const [searched,setSearched]=useState(false); const [printSlip,setPrintSlip]=useState(false); const [busy,setBusy]=useState(false);
+  const lookup=async(value:string)=>{ const q=value.trim().toUpperCase(); if(!q||busy) return; setBusy(true); setSearched(false);
+    try{ setResult(await fetchApplicationStatus(q)||null); }
+    catch(e){ if(isMissingRpcError(e)){ setResult((db.enrollments||[]).find((x:any)=>(x.reference||'').toUpperCase()===q)||null); } else { setResult(null); } }
+    finally{ setSearched(true); setBusy(false); }
+  };
   const steps=['Submitted','Under review','Confirmed by school office'];
   const stepIdx=result?.status==='Approved'?2:result?.status==='Rejected'?1:1;
   return <div className="animate-fadeUp">
     <h1 className="font-display text-3xl font-semibold sm:text-4xl">Check Application Status</h1><p className="mt-2 text-slate-600">Use the reference shown when your application was saved.</p>
     <form onSubmit={e=>{e.preventDefault(); lookup(ref);}} className="mt-6 max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <Field label="Application Reference"><input value={ref} onChange={e=>setRef(e.target.value.toUpperCase())} placeholder="e.g. YARA-APP-1001" className={inp+' font-mono uppercase'}/></Field>
-      <button className="mt-4 rounded-md bg-navy-900 px-5 py-3 font-bold text-white">Check status</button>
+      <button disabled={busy} className="mt-4 rounded-md bg-navy-900 px-5 py-3 font-bold text-white disabled:opacity-60">{busy?'Checking…':'Check status'}</button>
     </form>
     {searched && !result && <p className="mt-5 max-w-xl rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">No application with that reference was found. Check the reference and try again, or start a <button className="font-bold underline" onClick={()=>navigate('#portal/enroll')}>new application</button>.</p>}
     {result && <div className="mt-5 max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
