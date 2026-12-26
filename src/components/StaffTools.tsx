@@ -5,7 +5,8 @@ import { CLASSES, TERMS, SESSIONS, CURRENT_SESSION, SECTIONS, ROLE_META, fmt, ui
 import { createAccount, setAccountActive, setAccountPassword, updateAccount } from '../lib/auth';
 import { ToolHeader, inp, Field, StatusPill, ToolIcon } from './Portal';
 import ReportCard, { BulkReportCards } from './ReportCard';
-import ProfilePhoto, { Avatar } from './ProfilePhoto';
+import ProfilePhoto, { Avatar, DEFAULT_STUDENT_PHOTO } from './ProfilePhoto';
+import BulkStudents from './BulkStudents';
 
 function sectionFor(cls:string){ const baseClass=getBaseClassName(cls); for(const s of Object.values(SECTIONS)) if(s.classes.includes(baseClass)){ const group=s.subjectGroups?.find(g=>g.classes.includes(baseClass)); return group?{...s,subjects:group.subjects}:s; } return SECTIONS.primary; }
 function classesForUser(user:SessionUser,roster:any[]){
@@ -653,6 +654,7 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
   const [busy,setBusy]=useState(false);
   const canRegister=user.role==='admin'||user.role==='admission-officer';
   const [showReg,setShowReg]=useState(false);
+  const [showBulk,setShowBulk]=useState(false);
   const [reg,setReg]=useState({name:'',gender:'Female',className:'Primary 1',dob:'',parent:'',phone:'',previousSchool:''});
   const rset=(k:string,v:string)=>setReg(s=>({...s,[k]:v}));
   const nextAdmNo=(roster:any[])=>{ const yr=new Date().getFullYear(); const nums=(roster||[]).map((r:any)=>{ const m=String(r.admissionNo||'').match(/(\d+)\s*$/); return m?parseInt(m[1],10):0; }); const next=Math.max(0,...nums)+1; return `YARA/${yr}/${String(next).padStart(3,'0')}`; };
@@ -710,10 +712,12 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
     }catch(err:any){ setMsg(err instanceof Error?err.message:String(err)); }
     finally{ setBusy(false); }
   };
+  const photoFor=(adm:string)=>(db.accounts||[]).find((a:any)=>a.admissionNo===adm)?.photo||DEFAULT_STUDENT_PHOTO;
   return <div className="animate-fadeUp">
     <ToolHeader icon={<UserPlus size={22}/>} title="Admissions Desk" desc="Review applications, register new students as approved students, and manage the student register. Admission numbers are generated automatically and used as each student’s username and password."/>
     {msg && <p className="mt-4 rounded-md bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">{msg}</p>}
-    {canRegister && <div className="mt-5"><button onClick={()=>setShowReg(v=>!v)} className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-bold text-white"><Plus size={16}/> Register a new student</button>
+    {canRegister && <div className="mt-5"><div className="flex flex-wrap gap-2"><button onClick={()=>{ setShowReg(v=>!v); setShowBulk(false); }} className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-bold text-white"><Plus size={16}/> Register a new student</button><button onClick={()=>{ setShowBulk(v=>!v); setShowReg(false); }} className="inline-flex items-center gap-2 rounded-md border border-navy-900 px-4 py-2.5 text-sm font-bold text-navy-900 hover:bg-navy-900 hover:text-white"><Upload size={16}/> Bulk register students</button></div>
+    {showBulk && <BulkStudents db={db} mutate={mutate} onMsg={setMsg}/>}
     {showReg && <form onSubmit={registerStudent} className="animate-pop mt-4 rounded-lg border border-brand-600/25 bg-white p-5 shadow-sm sm:p-6">
       <h3 className="font-display text-xl font-semibold">Register Student as Approved</h3>
       <p className="mt-1 text-sm text-slate-500">The admission number is generated automatically on registration and becomes the student’s <b>username and initial password</b> for Student Login.</p>
@@ -739,7 +743,7 @@ function Admissions({db,mutate,user}:{db:any;mutate:any;user:SessionUser}){
         </select>
       </Field>
     </div>
-    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm scrollbar-thin"><table className="w-full min-w-[620px] text-sm"><thead><tr className="bg-navy-900 text-left text-white">{['Admission No','Name','Class','Gender','Login Username (= Admission No)','Status'].map(h=><th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>{registerList.map((r:any)=>(<tr key={r.admissionNo} className="border-b border-slate-100"><td className="px-4 py-2.5">{r.admissionNo}</td><td className="px-4 py-2.5 font-semibold">{r.name}</td><td className="px-4 py-2.5">{getClassLabel(r)}</td><td className="px-4 py-2.5">{r.gender}</td><td className="px-4 py-2.5 font-mono text-[13px]">{r.admissionNo}</td><td className="px-4 py-2.5">{r.status||'Active'}</td></tr>))}{registerList.length===0&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">No students found in {registerClass}.</td></tr>}</tbody></table></div>
+    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm scrollbar-thin"><table className="w-full min-w-[620px] text-sm"><thead><tr className="bg-navy-900 text-left text-white">{['Passport','Admission No','Name','Class','Gender','Login Username (= Admission No)','Status'].map(h=><th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>{registerList.map((r:any)=>(<tr key={r.admissionNo} className="border-b border-slate-100"><td className="px-4 py-2.5"><img src={photoFor(r.admissionNo)} alt="" className="aspect-[4/5] w-9 rounded object-cover ring-1 ring-slate-200"/></td><td className="px-4 py-2.5">{r.admissionNo}</td><td className="px-4 py-2.5 font-semibold">{r.name}</td><td className="px-4 py-2.5">{getClassLabel(r)}</td><td className="px-4 py-2.5">{r.gender}</td><td className="px-4 py-2.5 font-mono text-[13px]">{r.admissionNo}</td><td className="px-4 py-2.5">{r.status||'Active'}</td></tr>))}{registerList.length===0&&<tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">No students found in {registerClass}.</td></tr>}</tbody></table></div>
     {slip && <div className="fixed inset-0 z-[75] overflow-auto bg-navy-950/70 p-3 sm:p-6" onClick={()=>setSlip(null)}>
       <div className="mx-auto max-w-2xl">
         <div className="no-print mb-3 flex justify-end gap-2"><button onClick={()=>window.print()} className="inline-flex items-center gap-2 rounded-md bg-gold-400 px-4 py-2.5 text-sm font-bold text-navy-900"><Printer size={16}/> Print admission slip</button><button onClick={()=>setSlip(null)} className="rounded-md bg-white px-4 py-2.5 text-sm font-bold"><X size={15} className="inline"/> Close</button></div>
